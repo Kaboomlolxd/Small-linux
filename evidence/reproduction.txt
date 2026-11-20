@@ -1,0 +1,28 @@
+Tiny Serial Linux v0.1.0 -- local verification, 2026-11-20
+Command: bash scripts/reproduce.sh release
+Host: x86_64 Fedora 43 / WSL2
+Linux 6.6.87.2-microsoft-standard-WSL2
+gcc-15.3.1-1.fc43.x86_64
+make-4.4.1-11.fc43.x86_64
+bison-3.8.2-11.fc43.x86_64
+flex-2.6.4-20.fc43.x86_64
+bc-1.08.2-2.fc43.x86_64
+xz-5.8.1-4.fc43.x86_64
+gzip-1.13-4.fc43.x86_64
+python3-3.14.0-1.fc43.x86_64
+qemu-system-x86-core-10.1.5-1.fc43.x86_64
+seabios-bin-1.17.0-9.fc43.noarch
+Target SDK: Bootlin x86-i686--musl--stable-2025.08-1
+Cross GCC 14.3.0, GNU binutils 2.43.1, musl 1.2.5
+
+Separate source, SDK, and object trees unpacked from the verified archives.
+{"bootable_bzImage_bytes": 590336, "kbuild_compressed_member_bytes": 553584, "external_initramfs_gzip_bytes": null, "embedded_initramfs": true, "raw_cpio_bytes": 113152, "static_busybox_elf_bytes": 111764, "total_guest_boot_bytes": 590336}
+bzImage: OK
+PASS release, 32 MiB: pipeline printed 6; file read back as hello
+PASS: independent build matches reference payload, configs and measurements
+
+SHA-256 of each complete boot payload (original / independent rebuild):
+34f4333635c6ea5b3bf08c40db73ccbd50fae05a8dc8874b7ce9d42c0f94a701  images/release/bzImage
+34f4333635c6ea5b3bf08c40db73ccbd50fae05a8dc8874b7ce9d42c0f94a701  out/release/bzImage
+
+Boundary repeats: 4 MiB passed three fresh boots; 3 MiB timed out at 30 s.

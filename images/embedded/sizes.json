@@ -1,0 +1,9 @@
+{
+  "bootable_bzImage_bytes": 651776,
+  "kbuild_compressed_member_bytes": 618700,
+  "external_initramfs_gzip_bytes": null,
+  "embedded_initramfs": true,
+  "raw_cpio_bytes": 145920,
+  "static_busybox_elf_bytes": 144544,
+  "total_guest_boot_bytes": 651776
+}

@@ -1,0 +1,10 @@
+
+
+BusyBox v1.38.0 (2024-01-01 00:00:00 UTC) built-in shell (ash)
+
+# echo hello > /demo.txt
+# cat /demo.txt | wc -c
+6
+# cat /demo.txt
+hello
+# 
