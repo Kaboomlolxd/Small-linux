@@ -1,0 +1,172 @@
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -216,7 +216,7 @@
+ 	select HAVE_FUNCTION_GRAPH_TRACER	if X86_32 || (X86_64 && DYNAMIC_FTRACE)
+ 	select HAVE_FUNCTION_TRACER
+ 	select HAVE_GCC_PLUGINS
+-	select HAVE_HW_BREAKPOINT
++	select HAVE_HW_BREAKPOINT if PERF_EVENTS
+ 	select HAVE_IOREMAP_PROT
+ 	select HAVE_IRQ_EXIT_ON_IRQ_STACK	if X86_64
+ 	select HAVE_IRQ_TIME_ACCOUNTING
+@@ -235,7 +235,7 @@
+ 	select HAVE_RETHOOK
+ 	select HAVE_KVM
+ 	select HAVE_LIVEPATCH			if X86_64
+-	select HAVE_MIXED_BREAKPOINTS_REGS
++	select HAVE_MIXED_BREAKPOINTS_REGS if PERF_EVENTS
+ 	select HAVE_MOD_ARCH_SPECIFIC
+ 	select HAVE_MOVE_PMD
+ 	select HAVE_MOVE_PUD
+@@ -279,7 +279,7 @@
+ 	select NEED_SG_DMA_LENGTH
+ 	select PCI_DOMAINS			if PCI
+ 	select PCI_LOCKLESS_CONFIG		if PCI
+-	select PERF_EVENTS
++	select PERF_EVENTS if !X86_TINY_NO_PERF
+ 	select RTC_LIB
+ 	select RTC_MC146818_LIB
+ 	select SPARSE_IRQ
+@@ -296,9 +296,15 @@
+ 	imply IMA_SECURE_AND_OR_TRUSTED_BOOT    if EFI
+ 	select HAVE_DYNAMIC_FTRACE_NO_PATCHABLE
+ 
++config X86_TINY_NO_PERF
++	bool "Allow omitting performance events on tiny uniprocessor x86"
++	depends on X86_32 && EXPERT && !SMP
++	help
++	  Allow building without perf counters or ptrace hardware watchpoints.
++
+ config INSTRUCTION_DECODER
+ 	def_bool y
+-	depends on KPROBES || PERF_EVENTS || UPROBES
++	depends on KPROBES || PERF_EVENTS || UPROBES || X86_TINY_NO_PERF
+ 
+ config OUTPUT_FORMAT
+ 	string
+--- a/arch/x86/include/asm/debugreg.h
++++ b/arch/x86/include/asm/debugreg.h
+@@ -107,12 +107,17 @@
+ 	set_debugreg(0UL, 3);
+ }
+ 
++#ifdef CONFIG_HAVE_HW_BREAKPOINT
+ static __always_inline bool hw_breakpoint_active(void)
+ {
+ 	return __this_cpu_read(cpu_dr7) & DR_GLOBAL_ENABLE_MASK;
+ }
+ 
+ extern void hw_breakpoint_restore(void);
++#else
++static __always_inline bool hw_breakpoint_active(void) { return false; }
++static inline void hw_breakpoint_restore(void) { }
++#endif
+ 
+ static __always_inline unsigned long local_db_save(void)
+ {
+--- a/arch/x86/include/asm/perf_event.h
++++ b/arch/x86/include/asm/perf_event.h
+@@ -474,6 +474,13 @@
+ static inline int forward_event_to_ibs(struct perf_event *event) { return -ENOENT; }
+ #endif
+ 
++struct x86_pmu_lbr {
++	unsigned int	nr;
++	unsigned int	from;
++	unsigned int	to;
++	unsigned int	info;
++};
++
+ #ifdef CONFIG_PERF_EVENTS
+ extern void perf_events_lapic_init(void);
+ 
+@@ -515,13 +522,6 @@
+ struct perf_guest_switch_msr {
+ 	unsigned msr;
+ 	u64 host, guest;
+-};
+-
+-struct x86_pmu_lbr {
+-	unsigned int	nr;
+-	unsigned int	from;
+-	unsigned int	to;
+-	unsigned int	info;
+ };
+ 
+ extern void perf_get_x86_pmu_capability(struct x86_pmu_capability *cap);
+--- a/arch/x86/kernel/Makefile
++++ b/arch/x86/kernel/Makefile
+@@ -61,7 +61,8 @@
+ obj-$(CONFIG_SYSFS)	+= ksysfs.o
+ obj-y			+= bootflag.o e820.o
+ obj-y			+= pci-dma.o quirks.o topology.o kdebugfs.o
+-obj-y			+= alternative.o i8253.o hw_breakpoint.o
++obj-y			+= alternative.o i8253.o
++obj-$(CONFIG_HAVE_HW_BREAKPOINT) += hw_breakpoint.o
+ obj-y			+= tsc.o tsc_msr.o io_delay.o rtc.o
+ obj-y			+= resource.o
+ obj-y			+= irqflags.o
+--- a/arch/x86/kernel/process_32.c
++++ b/arch/x86/kernel/process_32.c
+@@ -41,6 +41,7 @@
+ 
+ #include <asm/ldt.h>
+ #include <asm/processor.h>
++#include <asm/stacktrace.h>
+ #include <asm/fpu/sched.h>
+ #include <asm/desc.h>
+ 
+--- a/arch/x86/kernel/ptrace.c
++++ b/arch/x86/kernel/ptrace.c
+@@ -448,6 +448,7 @@
+ 	return ret;
+ }
+ 
++#ifdef CONFIG_HAVE_HW_BREAKPOINT
+ static void ptrace_triggered(struct perf_event *bp,
+ 			     struct perf_sample_data *data,
+ 			     struct pt_regs *regs)
+@@ -665,6 +666,22 @@
+ 	}
+ 	return rc;
+ }
++
++#else
++static unsigned long ptrace_get_debugreg(struct task_struct *tsk, int n)
++{
++	return n == 6 ? tsk->thread.virtual_dr6 ^ DR6_RESERVED : 0;
++}
++
++static int ptrace_set_debugreg(struct task_struct *tsk, int n, unsigned long val)
++{
++	if (n == 6) {
++		tsk->thread.virtual_dr6 = val ^ DR6_RESERVED;
++		return 0;
++	}
++	return -EIO;
++}
++#endif
+ 
+ /*
+  * These access the current or another (stopped) task's io permission
+--- a/arch/x86/mm/cpu_entry_area.c
++++ b/arch/x86/mm/cpu_entry_area.c
+@@ -59,7 +59,7 @@
+ 
+ static void __init percpu_setup_debug_store(unsigned int cpu)
+ {
+-#ifdef CONFIG_CPU_SUP_INTEL
++#if defined(CONFIG_CPU_SUP_INTEL) && defined(CONFIG_PERF_EVENTS)
+ 	unsigned int npages;
+ 	void *cea;
+ 
+--- a/arch/x86/mm/fault.c
++++ b/arch/x86/mm/fault.c
+@@ -33,6 +33,7 @@
+ #include <asm/kvm_para.h>		/* kvm_handle_async_pf		*/
+ #include <asm/vdso.h>			/* fixup_vdso_exception()	*/
+ #include <asm/irq_stack.h>
++#include <asm/stacktrace.h>
+ 
+ #define CREATE_TRACE_POINTS
+ #include <asm/trace/exceptions.h>

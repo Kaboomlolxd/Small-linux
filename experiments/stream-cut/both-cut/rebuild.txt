@@ -1,0 +1,8 @@
+Independent clean kernel source and object tree, Fedora 43 WSL2
+bash scripts/build-stream-cut.sh both-cut OUTPUT
+Original static BusyBox and cpio bootstrapped by scripts/build.sh release; their SHA-256 was checked.
+BusyBox entry, program headers and mapped bytes match except section-table header fields
+PASS fresh-both, 4 MiB: pipeline printed 6; file read back as hello
+  "total_guest_boot_bytes": 520704,
+  "bzImage_sha256": "2bf3a57baa3f15aee535ecca98e8a8dcb80149b0e940bd1146122b9cd05137b8",
+2bf3a57baa3f15aee535ecca98e8a8dcb80149b0e940bd1146122b9cd05137b8  bzImage

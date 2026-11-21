@@ -1,0 +1,41 @@
+trial	xz_bytes	xz_arguments
+upstream-T1	489864	-c -T1 --check=crc32 --x86 --lzma2=dict=32MiB
+no-x86	511804	-c -T1 --check=crc32 --lzma2=dict=32MiB
+p6-lc0-pb0	495128	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=0,pb=0
+p6-lc0-pb1	495052	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=0,pb=1
+p6-lc0-pb2	495312	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=0,pb=2
+p6-lc1-pb0	494388	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=1,pb=0
+p6-lc1-pb1	494444	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=1,pb=1
+p6-lc1-pb2	494608	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=1,pb=2
+p6-lc2-pb0	491968	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=2,pb=0
+p6-lc2-pb1	492020	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=2,pb=1
+p6-lc2-pb2	492204	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=2,pb=2
+p6-lc3-pb0	489692	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=3,pb=0
+p6-lc3-pb1	489708	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=3,pb=1
+p6-lc3-pb2	489864	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=3,pb=2
+p6-lc4-pb0	488576	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=4,pb=0
+p6-lc4-pb1	488600	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=4,pb=1
+p6-lc4-pb2	488672	-c -T1 --check=crc32 --x86 --lzma2=preset=6,dict=2MiB,lc=4,pb=2
+p9e-lc0-pb0	495040	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=0,pb=0
+p9e-lc0-pb1	495192	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=0,pb=1
+p9e-lc0-pb2	495396	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=0,pb=2
+p9e-lc1-pb0	494340	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=1,pb=0
+p9e-lc1-pb1	494596	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=1,pb=1
+p9e-lc1-pb2	494640	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=1,pb=2
+p9e-lc2-pb0	492060	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=2,pb=0
+p9e-lc2-pb1	491988	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=2,pb=1
+p9e-lc2-pb2	492296	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=2,pb=2
+p9e-lc3-pb0	489592	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=3,pb=0
+p9e-lc3-pb1	489856	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=3,pb=1
+p9e-lc3-pb2	489900	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=3,pb=2
+p9e-lc4-pb0	488436	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0
+p9e-lc4-pb1	488548	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=1
+p9e-lc4-pb2	488784	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=2
+split-after-text	493280	-c -T1 --check=crc32 --x86 --lzma2=dict=32MiB --block-list=701232,0
+no-x86-after-text	496612	-c -T1 --check=crc32 --x86 --lzma2=dict=32MiB --filters1=lzma2:dict=2MiB --block-list=0:701232,1:0
+refine-lp0-nice32-d32	488768	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0,lp=0,nice=32,depth=32
+refine-lp0-nice32-d256	488760	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0,lp=0,nice=32,depth=256
+refine-lp0-nice128-d32	488540	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0,lp=0,nice=128,depth=32
+refine-lp0-nice128-d256	488488	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0,lp=0,nice=128,depth=256
+refine-lp0-nice273-d32	488524	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0,lp=0,nice=273,depth=32
+refine-lp0-nice273-d256	488524	-c -T1 --check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0,lp=0,nice=273,depth=256

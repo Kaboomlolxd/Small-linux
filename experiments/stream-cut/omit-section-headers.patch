@@ -1,0 +1,11 @@
+--- a/arch/x86/boot/compressed/Makefile
++++ b/arch/x86/boot/compressed/Makefile
+@@ -126,7 +126,7 @@
+ $(obj)/vmlinux: $(vmlinux-objs-y) $(vmlinux-libs-y) FORCE
+ 	$(call if_changed,ld)
+ 
+-OBJCOPYFLAGS_vmlinux.bin :=  -R .comment -S
++OBJCOPYFLAGS_vmlinux.bin :=  -R .comment -S --strip-section-headers
+ $(obj)/vmlinux.bin: vmlinux FORCE
+ 	$(call if_changed,objcopy)
+ 
