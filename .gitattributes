@@ -2,4 +2,5 @@
 bzImage binary
 *.gz binary
 *.xz binary
+*.elf binary
 *.tar binary

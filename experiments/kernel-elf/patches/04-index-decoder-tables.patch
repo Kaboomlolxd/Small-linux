@@ -1,0 +1,202 @@
+--- a/arch/x86/tools/gen-insn-attr-x86.awk
++++ b/arch/x86/tools/gen-insn-attr-x86.awk
+@@ -36,6 +36,9 @@
+ 	# Setup generating tables
+ 	print "/* x86 opcode map generated from x86-opcode-map.txt */"
+ 	print "/* Do not change this code. */\n"
++	slot_type = compact ? "unsigned char" : "insn_attr_t"
++	if (compact)
++		print "#define INAT_INDEXED_TABLES 1"
+ 	ggid = 1
+ 	geid = 1
+ 	gaid = 0
+@@ -157,13 +160,24 @@
+ 	tname = "inat_group_table_" gid
+ }
+ 
+-function print_table(tbl,name,fmt,n)
++function print_table(tbl,name,fmt,n,    word)
+ {
+-	print "const insn_attr_t " name " = {"
++	print "const " slot_type " " name " = {"
+ 	for (i = 0; i < n; i++) {
+ 		id = sprintf(fmt, i)
+-		if (tbl[id])
+-			print "	[" id "] = " tbl[id] ","
++		if (tbl[id]) {
++			word = tbl[id]
++			if (compact) {
++				if (!(word in code)) {
++					if (nwords == 255)
++						semantic_error("opcode attribute dictionary exceeds one byte")
++					code[word] = ++nwords
++					words[nwords] = word
++				}
++				word = code[word]
++			}
++			print "\t[" id "] = " word ","
++		}
+ 	}
+ 	print "};"
+ }
+@@ -363,11 +377,19 @@
+ 	if (awkchecked != "")
+ 		exit 1
+ 
++	if (compact) {
++		print "static const insn_attr_t inat_words[] = {"
++		print "\t0,"
++		for (i = 1; i <= nwords; ++i)
++			print "\t" words[i] ","
++		print "};"
++	}
++
+ 	print "#ifndef __BOOT_COMPRESSED\n"
+ 
+ 	# print escape opcode map's array
+ 	print "/* Escape opcode map array */"
+-	print "const insn_attr_t * const inat_escape_tables[INAT_ESC_MAX + 1]" \
++	print "const " slot_type " * const inat_escape_tables[INAT_ESC_MAX + 1]" \
+ 	      "[INAT_LSTPFX_MAX + 1] = {"
+ 	for (i = 0; i < geid; i++)
+ 		for (j = 0; j < max_lprefix; j++)
+@@ -376,7 +398,7 @@
+ 	print "};\n"
+ 	# print group opcode map's array
+ 	print "/* Group opcode map array */"
+-	print "const insn_attr_t * const inat_group_tables[INAT_GRP_MAX + 1]"\
++	print "const " slot_type " * const inat_group_tables[INAT_GRP_MAX + 1]"\
+ 	      "[INAT_LSTPFX_MAX + 1] = {"
+ 	for (i = 0; i < ggid; i++)
+ 		for (j = 0; j < max_lprefix; j++)
+@@ -385,7 +407,7 @@
+ 	print "};\n"
+ 	# print AVX opcode map's array
+ 	print "/* AVX opcode map array */"
+-	print "const insn_attr_t * const inat_avx_tables[X86_VEX_M_MAX + 1]"\
++	print "const " slot_type " * const inat_avx_tables[X86_VEX_M_MAX + 1]"\
+ 	      "[INAT_LSTPFX_MAX + 1] = {"
+ 	for (i = 0; i < gaid; i++)
+ 		for (j = 0; j < max_lprefix; j++)
+@@ -396,17 +418,17 @@
+ 	print "#else /* !__BOOT_COMPRESSED */\n"
+ 
+ 	print "/* Escape opcode map array */"
+-	print "static const insn_attr_t *inat_escape_tables[INAT_ESC_MAX + 1]" \
++	print "static const " slot_type " *inat_escape_tables[INAT_ESC_MAX + 1]" \
+ 	      "[INAT_LSTPFX_MAX + 1];"
+ 	print ""
+ 
+ 	print "/* Group opcode map array */"
+-	print "static const insn_attr_t *inat_group_tables[INAT_GRP_MAX + 1]"\
++	print "static const " slot_type " *inat_group_tables[INAT_GRP_MAX + 1]"\
+ 	      "[INAT_LSTPFX_MAX + 1];"
+ 	print ""
+ 
+ 	print "/* AVX opcode map array */"
+-	print "static const insn_attr_t *inat_avx_tables[X86_VEX_M_MAX + 1]"\
++	print "static const " slot_type " *inat_avx_tables[X86_VEX_M_MAX + 1]"\
+ 	      "[INAT_LSTPFX_MAX + 1];"
+ 	print ""
+ 
+--- a/arch/x86/lib/inat.c
++++ b/arch/x86/lib/inat.c
+@@ -9,10 +9,18 @@
+ /* Attribute tables are generated from opcode map */
+ #include "inat-tables.c"
+ 
++#ifdef INAT_INDEXED_TABLES
++typedef unsigned char inat_slot_t;
++#define inat_value(slot) inat_words[(slot)]
++#else
++typedef insn_attr_t inat_slot_t;
++#define inat_value(slot) (slot)
++#endif
++
+ /* Attribute search APIs */
+ insn_attr_t inat_get_opcode_attribute(insn_byte_t opcode)
+ {
+-	return inat_primary_table[opcode];
++	return inat_value(inat_primary_table[opcode]);
+ }
+ 
+ int inat_get_last_prefix_id(insn_byte_t last_pfx)
+@@ -26,7 +34,7 @@
+ insn_attr_t inat_get_escape_attribute(insn_byte_t opcode, int lpfx_id,
+ 				      insn_attr_t esc_attr)
+ {
+-	const insn_attr_t *table;
++	const inat_slot_t *table;
+ 	int n;
+ 
+ 	n = inat_escape_id(esc_attr);
+@@ -34,18 +42,18 @@
+ 	table = inat_escape_tables[n][0];
+ 	if (!table)
+ 		return 0;
+-	if (inat_has_variant(table[opcode]) && lpfx_id) {
++	if (inat_has_variant(inat_value(table[opcode])) && lpfx_id) {
+ 		table = inat_escape_tables[n][lpfx_id];
+ 		if (!table)
+ 			return 0;
+ 	}
+-	return table[opcode];
++	return inat_value(table[opcode]);
+ }
+ 
+ insn_attr_t inat_get_group_attribute(insn_byte_t modrm, int lpfx_id,
+ 				     insn_attr_t grp_attr)
+ {
+-	const insn_attr_t *table;
++	const inat_slot_t *table;
+ 	int n;
+ 
+ 	n = inat_group_id(grp_attr);
+@@ -53,31 +61,31 @@
+ 	table = inat_group_tables[n][0];
+ 	if (!table)
+ 		return inat_group_common_attribute(grp_attr);
+-	if (inat_has_variant(table[X86_MODRM_REG(modrm)]) && lpfx_id) {
++	if (inat_has_variant(inat_value(table[X86_MODRM_REG(modrm)])) && lpfx_id) {
+ 		table = inat_group_tables[n][lpfx_id];
+ 		if (!table)
+ 			return inat_group_common_attribute(grp_attr);
+ 	}
+-	return table[X86_MODRM_REG(modrm)] |
++	return inat_value(table[X86_MODRM_REG(modrm)]) |
+ 	       inat_group_common_attribute(grp_attr);
+ }
+ 
+ insn_attr_t inat_get_avx_attribute(insn_byte_t opcode, insn_byte_t vex_m,
+ 				   insn_byte_t vex_p)
+ {
+-	const insn_attr_t *table;
++	const inat_slot_t *table;
+ 	if (vex_m > X86_VEX_M_MAX || vex_p > INAT_LSTPFX_MAX)
+ 		return 0;
+ 	/* At first, this checks the master table */
+ 	table = inat_avx_tables[vex_m][0];
+ 	if (!table)
+ 		return 0;
+-	if (!inat_is_group(table[opcode]) && vex_p) {
++	if (!inat_is_group(inat_value(table[opcode])) && vex_p) {
+ 		/* If this is not a group, get attribute directly */
+ 		table = inat_avx_tables[vex_m][vex_p];
+ 		if (!table)
+ 			return 0;
+ 	}
+-	return table[opcode];
++	return inat_value(table[opcode]);
+ }
+ 
+--- a/arch/x86/lib/Makefile
++++ b/arch/x86/lib/Makefile
+@@ -30,7 +30,7 @@
+ inat_tables_script = $(srctree)/arch/x86/tools/gen-insn-attr-x86.awk
+ inat_tables_maps = $(srctree)/arch/x86/lib/x86-opcode-map.txt
+ quiet_cmd_inat_tables = GEN     $@
+-      cmd_inat_tables = $(AWK) -f $(inat_tables_script) $(inat_tables_maps) > $@
++      cmd_inat_tables = $(AWK) $(if $(CONFIG_X86_TINY_GC),-v compact=1) -f $(inat_tables_script) $(inat_tables_maps) > $@
+ 
+ $(obj)/inat-tables.c: $(inat_tables_script) $(inat_tables_maps)
+ 	$(call cmd,inat_tables)

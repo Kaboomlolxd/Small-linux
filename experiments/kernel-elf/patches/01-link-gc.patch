@@ -1,0 +1,113 @@
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -302,6 +302,11 @@
+ 	help
+ 	  Allow building without perf counters or ptrace hardware watchpoints.
+ 
++config X86_TINY_GC
++	bool "Allow section garbage collection for the tiny i686 serial guest"
++	depends on X86_TINY_NO_PERF && !SMP
++	select HAVE_LD_DEAD_CODE_DATA_ELIMINATION
++
+ config INSTRUCTION_DECODER
+ 	def_bool y
+ 	depends on KPROBES || PERF_EVENTS || UPROBES || X86_TINY_NO_PERF
+--- a/arch/x86/kernel/vmlinux.lds.S
++++ b/arch/x86/kernel/vmlinux.lds.S
+@@ -210,7 +210,7 @@
+ 		/* Place all vvars at the offsets in asm/vvar.h. */
+ #define EMIT_VVAR(name, offset)				\
+ 		. = __vvar_beginning_hack + offset;	\
+-		*(.vvar_ ## name)
++		KEEP(*(.vvar_ ## name))
+ #include <asm/vvar.h>
+ #undef EMIT_VVAR
+ 
+@@ -253,14 +253,14 @@
+ 	 * See static_cpu_has() for an example.
+ 	 */
+ 	.altinstr_aux : AT(ADDR(.altinstr_aux) - LOAD_OFFSET) {
+-		*(.altinstr_aux)
++		KEEP(*(.altinstr_aux))
+ 	}
+ 
+ 	INIT_DATA_SECTION(16)
+ 
+ 	.x86_cpu_dev.init : AT(ADDR(.x86_cpu_dev.init) - LOAD_OFFSET) {
+ 		__x86_cpu_dev_start = .;
+-		*(.x86_cpu_dev.init)
++		KEEP(*(.x86_cpu_dev.init))
+ 		__x86_cpu_dev_end = .;
+ 	}
+ 
+@@ -282,7 +282,7 @@
+ 	. = ALIGN(8);
+ 	.parainstructions : AT(ADDR(.parainstructions) - LOAD_OFFSET) {
+ 		__parainstructions = .;
+-		*(.parainstructions)
++		KEEP(*(.parainstructions))
+ 		__parainstructions_end = .;
+ 	}
+ 
+@@ -324,7 +324,7 @@
+ 	. = ALIGN(8);
+ 	.altinstructions : AT(ADDR(.altinstructions) - LOAD_OFFSET) {
+ 		__alt_instructions = .;
+-		*(.altinstructions)
++		KEEP(*(.altinstructions))
+ 		__alt_instructions_end = .;
+ 	}
+ 
+@@ -334,13 +334,13 @@
+ 	 * get the address and the length of them to patch the kernel safely.
+ 	 */
+ 	.altinstr_replacement : AT(ADDR(.altinstr_replacement) - LOAD_OFFSET) {
+-		*(.altinstr_replacement)
++		KEEP(*(.altinstr_replacement))
+ 	}
+ 
+ 	. = ALIGN(8);
+ 	.apicdrivers : AT(ADDR(.apicdrivers) - LOAD_OFFSET) {
+ 		__apicdrivers = .;
+-		*(.apicdrivers);
++		KEEP(*(.apicdrivers));
+ 		__apicdrivers_end = .;
+ 	}
+ 
+@@ -375,7 +375,7 @@
+ 	. = ALIGN(PAGE_SIZE);
+ 	.smp_locks : AT(ADDR(.smp_locks) - LOAD_OFFSET) {
+ 		__smp_locks = .;
+-		*(.smp_locks)
++		KEEP(*(.smp_locks))
+ 		. = ALIGN(PAGE_SIZE);
+ 		__smp_locks_end = .;
+ 	}
+@@ -410,7 +410,7 @@
+ 	.brk : AT(ADDR(.brk) - LOAD_OFFSET) {
+ 		__brk_base = .;
+ 		. += 64 * 1024;		/* 64k alignment slop space */
+-		*(.bss..brk)		/* areas brk users have reserved */
++		KEEP(*(.bss..brk))		/* areas brk users have reserved */
+ 		__brk_limit = .;
+ 	}
+ 
+--- a/include/asm-generic/vmlinux.lds.h
++++ b/include/asm-generic/vmlinux.lds.h
+@@ -127,11 +127,11 @@
+ #define SCHED_DATA				\
+ 	STRUCT_ALIGN();				\
+ 	__sched_class_highest = .;		\
+-	*(__stop_sched_class)			\
+-	*(__dl_sched_class)			\
+-	*(__rt_sched_class)			\
+-	*(__fair_sched_class)			\
+-	*(__idle_sched_class)			\
++	KEEP(*(__stop_sched_class))			\
++	KEEP(*(__dl_sched_class))			\
++	KEEP(*(__rt_sched_class))			\
++	KEEP(*(__fair_sched_class))			\
++	KEEP(*(__idle_sched_class))			\
+ 	__sched_class_lowest = .;
+ 
+ /* The actual configuration determine if the init/exit sections

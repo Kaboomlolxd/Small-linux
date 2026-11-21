@@ -1,0 +1,1 @@
+PASS: 52 opcode tables, all 5624 entries including zero slots, 90 dictionary slots including zero, all 63 pointers in the three selector arrays match

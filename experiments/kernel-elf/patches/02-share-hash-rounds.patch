@@ -1,0 +1,71 @@
+--- a/lib/siphash.c
++++ b/lib/siphash.c
+@@ -17,7 +17,23 @@
+ #include <asm/word-at-a-time.h>
+ #endif
+ 
++#if defined(CONFIG_X86_32) && defined(CONFIG_CC_OPTIMIZE_FOR_SIZE)
++/* Share one permutation body across all input widths and round counts. */
++static noinline void sipround_small(u64 *a, u64 *b, u64 *c, u64 *d)
++{
++	u64 v0 = *a, v1 = *b, v2 = *c, v3 = *d;
++
++	SIPHASH_PERMUTATION(v0, v1, v2, v3);
++	*a = v0;
++	*b = v1;
++	*c = v2;
++	*d = v3;
++}
++
++#define SIPROUND sipround_small(&v0, &v1, &v2, &v3)
++#else
+ #define SIPROUND SIPHASH_PERMUTATION(v0, v1, v2, v3)
++#endif
+ 
+ #define PREAMBLE(len) \
+ 	u64 v0 = SIPHASH_CONST_0; \
+@@ -382,7 +398,23 @@
+ }
+ EXPORT_SYMBOL(hsiphash_4u32);
+ #else
++#if defined(CONFIG_X86_32) && defined(CONFIG_CC_OPTIMIZE_FOR_SIZE)
++/* Share one permutation body across all input widths and round counts. */
++static noinline void hsipround_small(u32 *a, u32 *b, u32 *c, u32 *d)
++{
++	u32 v0 = *a, v1 = *b, v2 = *c, v3 = *d;
++
++	HSIPHASH_PERMUTATION(v0, v1, v2, v3);
++	*a = v0;
++	*b = v1;
++	*c = v2;
++	*d = v3;
++}
++
++#define HSIPROUND hsipround_small(&v0, &v1, &v2, &v3)
++#else
+ #define HSIPROUND HSIPHASH_PERMUTATION(v0, v1, v2, v3)
++#endif
+ 
+ #define HPREAMBLE(len) \
+ 	u32 v0 = HSIPHASH_CONST_0; \
+--- a/lib/crypto/blake2s-generic.c
++++ b/lib/crypto/blake2s-generic.c
+@@ -86,6 +86,10 @@
+ 	G(r, 6, v[2], v[ 7], v[ 8], v[13]); \
+ 	G(r, 7, v[3], v[ 4], v[ 9], v[14]); \
+ } while (0)
++#if defined(CONFIG_X86_32) && defined(CONFIG_CC_OPTIMIZE_FOR_SIZE)
++		for (i = 0; i < ARRAY_SIZE(blake2s_sigma); ++i)
++			ROUND(i);
++#else
+ 		ROUND(0);
+ 		ROUND(1);
+ 		ROUND(2);
+@@ -96,6 +100,7 @@
+ 		ROUND(7);
+ 		ROUND(8);
+ 		ROUND(9);
++#endif
+ 
+ #undef G
+ #undef ROUND

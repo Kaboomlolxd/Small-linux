@@ -1,0 +1,112 @@
+--- a/lib/crypto/blake2s-selftest.c
++++ b/lib/crypto/blake2s-selftest.c
+@@ -62,6 +62,16 @@
+  *	return 0;
+  *}
+  */
++#ifdef CONFIG_X86_TINY_GC
++/* BLAKE2s-256 of the concatenated, unpadded 256 upstream vectors. */
++static const u8 expected_sum[BLAKE2S_HASH_SIZE] __initconst = {
++	0x75, 0x10, 0xa9, 0xbe, 0x5b, 0x9b, 0xbe, 0xee,
++	0xb8, 0x7b, 0xa3, 0x65, 0xab, 0xd1, 0x8a, 0xfb,
++	0x33, 0xa4, 0x87, 0x5a, 0x17, 0x0d, 0xf9, 0x15,
++	0x70, 0x94, 0x64, 0xdf, 0xa8, 0x0b, 0x3e, 0x3d,
++};
++#define NVECS 256
++#else
+ static const u8 blake2s_testvecs[][BLAKE2S_HASH_SIZE] __initconst = {
+   { 0xa1, },
+   { 0x7c, 0x89, },
+@@ -545,15 +555,24 @@
+     0xd6, 0x98, 0x6b, 0x07, 0x10, 0x65, 0x52, 0x65, },
+ };
+ 
+-bool __init blake2s_selftest(void)
++#define NVECS ARRAY_SIZE(blake2s_testvecs)
++#endif
++
++static noinline bool __init blake2s_test_vectors(void)
+ {
+ 	u8 key[BLAKE2S_KEY_SIZE];
+-	u8 buf[ARRAY_SIZE(blake2s_testvecs)];
++	u8 buf[NVECS];
+ 	u8 hash[BLAKE2S_HASH_SIZE];
+ 	struct blake2s_state state;
+ 	bool success = true;
+ 	int i, l;
+ 
++#ifdef CONFIG_X86_TINY_GC
++	struct blake2s_state sum;
++	u8 one_shot[BLAKE2S_HASH_SIZE];
++
++	blake2s_init(&sum, sizeof(expected_sum));
++#endif
+ 	key[0] = key[1] = 1;
+ 	for (i = 2; i < sizeof(key); ++i)
+ 		key[i] = key[i - 2] + key[i - 1];
+@@ -561,16 +580,21 @@
+ 	for (i = 0; i < sizeof(buf); ++i)
+ 		buf[i] = (u8)i;
+ 
+-	for (i = l = 0; i < ARRAY_SIZE(blake2s_testvecs); l = (l + 37) % ++i) {
++	for (i = l = 0; i < NVECS; l = (l + 37) % ++i) {
+ 		int outlen = 1 + i % BLAKE2S_HASH_SIZE;
+ 		int keylen = (13 * i) % (BLAKE2S_KEY_SIZE + 1);
+ 
+ 		blake2s(hash, buf, key + BLAKE2S_KEY_SIZE - keylen, outlen, i,
+ 			keylen);
++#ifdef CONFIG_X86_TINY_GC
++		memcpy(one_shot, hash, outlen);
++		blake2s_update(&sum, hash, outlen);
++#else
+ 		if (memcmp(hash, blake2s_testvecs[i], outlen)) {
+ 			pr_err("blake2s self-test %d: FAIL\n", i + 1);
+ 			success = false;
+ 		}
++#endif
+ 
+ 		if (!keylen)
+ 			blake2s_init(&state, outlen);
+@@ -582,12 +606,31 @@
+ 		blake2s_update(&state, buf, l);
+ 		blake2s_update(&state, buf + l, i - l);
+ 		blake2s_final(&state, hash);
++#ifdef CONFIG_X86_TINY_GC
++		if (memcmp(hash, one_shot, outlen)) {
++#else
+ 		if (memcmp(hash, blake2s_testvecs[i], outlen)) {
++#endif
+ 			pr_err("blake2s init/update/final self-test %d: FAIL\n",
+ 			       i + 1);
+ 			success = false;
+ 		}
+ 	}
++
++#ifdef CONFIG_X86_TINY_GC
++	blake2s_final(&sum, hash);
++	if (memcmp(hash, expected_sum, sizeof(expected_sum)))
++		success = false;
++#endif
++
++	return success;
++}
++
++static noinline bool __init blake2s_test_alignment(void)
++{
++	struct blake2s_state state;
++	bool success = true;
++	int i, l;
+ 
+ 	for (i = 0; i < 32; ++i) {
+ 		enum { TEST_ALIGNMENT = 16 };
+@@ -630,3 +673,10 @@
+ 
+ 	return success;
+ }
++
++bool __init blake2s_selftest(void)
++{
++	bool vectors_ok = blake2s_test_vectors();
++
++	return blake2s_test_alignment() && vectors_ok;
++}

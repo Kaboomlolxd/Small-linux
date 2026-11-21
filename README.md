@@ -6,6 +6,8 @@ The [boot image size audit](docs/size-audit.md) breaks down the tagged release a
 
 The [subsequent perf and XZ experiment](experiments/stream-cut/README.md) reached **520,704 bytes (508.5 KiB)** and passed the serial demo at **4 MiB RAM**. Its report links the boot image and standalone XZ stream and measures compression changes separately from omitted kernel features.
 
+The follow-up [kernel ELF cuts](experiments/kernel-elf/README.md) reduced the raw kernel ELF by **180,311 bytes** while retaining the demo. The smallest verified bzImage is **442,880 bytes**, boots at 4 MiB, and includes section accounting, reproducible build instructions, and a map of where to look next.
+
 ## Boot it
 
 From the project root in a Linux or WSL terminal with `qemu-system-i386` installed, run:

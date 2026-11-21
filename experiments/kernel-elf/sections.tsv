@@ -1,0 +1,20 @@
+category	area	before_bytes	after_bytes	saved_bytes
+file	.text	697136	544784	152352
+file	.rodata	79072	58584	20488
+file	__param	400	400	0
+file	__ex_table	3396	3396	0
+file	.notes	124	124	0
+file	.data	81056	79200	1856
+file	.vvar	4096	4096	0
+file	.init.text	56167	56136	31
+file	.altinstr_aux	2016	2016	0
+file	.init.data	57012	48820	8192
+file	embedded cpio	112640	112640	0
+file	.x86_cpu_dev.init	4	4	0
+file	.altinstructions	5124	5124	0
+file	.altinstr_replacement	1570	1570	0
+file	.exit.text	85	0	85
+file	ELF headers and file gaps	14523	17216	-2693
+file	TOTAL on disk	1114421	934110	180311
+memory only	.bss	61440	57344	4096
+memory only	.brk	1138688	1138688	0

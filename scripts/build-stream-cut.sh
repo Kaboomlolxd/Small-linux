@@ -4,7 +4,15 @@ set -euo pipefail
 umask 022
 repo=$(cd "$(dirname "$0")/.." && pwd)
 mode=${1:-both-cut}
-case "$mode" in release-tuned|perf-t1|perf-tuned|perf-cut|both-cut) ;; *) echo "Unknown experiment: $mode" >&2; exit 2;; esac
+elf_stage=0
+case "$mode" in
+    release-tuned|perf-t1|perf-tuned|perf-cut|both-cut) ;;
+    elf-gc) elf_stage=1 ;;
+    elf-rounds) elf_stage=2 ;;
+    elf-small) elf_stage=3 ;;
+    elf-indexed) elf_stage=4 ;;
+    *) echo "Unknown experiment: $mode" >&2; exit 2 ;;
+esac
 export PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C TZ=UTC
 unset XZ_DEFAULTS XZ_OPT KCONFIG_CONFIG KCONFIG_ALLCONFIG MAKEFLAGS
 cache=${TINY_CACHE:-"$HOME/.cache/tiny-serial"}
@@ -29,19 +37,27 @@ if [[ $mode != release-tuned ]]; then
     (cd "$t/src"; git apply --no-index "$repo/experiments/stream-cut/x86-optional-perf.patch")
     "$t/src/scripts/config" --file "$t/kernel/.config" -e X86_TINY_NO_PERF -d PERF_EVENTS
 fi
-if [[ $mode == *-cut ]]; then
+if [[ $mode == *-cut ]] || ((elf_stage)); then
     (cd "$t/src"; git apply --no-index "$repo/experiments/stream-cut/omit-section-headers.patch")
 fi
 export ARCH=i386 CROSS_COMPILE="$cache/tool/bin/i686-linux-" LOCALVERSION=
 export SOURCE_DATE_EPOCH=1704067200 KBUILD_BUILD_USER=tiny KBUILD_BUILD_HOST=serial
 export KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP="Mon Jan  1 00:00:00 UTC 2024"
-if [[ $mode == both-cut ]]; then
+if [[ $mode == both-cut ]] || ((elf_stage)); then
     check 945376c3f1bc3c754bb7081310a06d68528abe87d03bb258b00dabbfdf4c67bd "$release_work/busybox.elf"
     "${CROSS_COMPILE}objcopy" --strip-section-headers "$release_work/busybox.elf" "$t/busybox.elf"
     python3 "$repo/scripts/measure-stream.py" --compare-userspace "$release_work/busybox.elf" "$t/busybox.elf"
     touch -d "@$SOURCE_DATE_EPOCH" "$t/busybox.elf"
     cc -O2 "$t/src/usr/gen_init_cpio.c" -o "$t/gen_init_cpio"
     (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" "$repo/config/rootfs.list" > kernel/rootfs.cpio)
+fi
+if ((elf_stage)); then
+    check f5167af670d3fecb0703524e97aa9b5a283c754b12856f78f012d867c054857e "$t/kernel/rootfs.cpio"
+    patches=(01-link-gc 02-share-hash-rounds 03-fold-known-answers 04-index-decoder-tables)
+    for name in "${patches[@]:0:elf_stage}"; do
+        (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/$name.patch")
+    done
+    "$t/src/scripts/config" --file "$t/kernel/.config" -e X86_TINY_GC -e LD_DEAD_CODE_DATA_ELIMINATION
 fi
 if [[ $mode == perf-t1 ]]; then
     encoder="xz -T1"
@@ -59,6 +75,10 @@ EOF
 fi
 kmake() { make -C "$t/src" O="$t/kernel" KCFLAGS=-Oz XZ="$encoder" "$@"; }
 kmake olddefconfig
+if ((elf_stage)); then
+    grep -Fxq 'CONFIG_X86_TINY_GC=y' "$t/kernel/.config"
+    grep -Fxq 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' "$t/kernel/.config"
+fi
 if [[ $mode != release-tuned ]]; then
     grep -Fxq '# CONFIG_PERF_EVENTS is not set' "$t/kernel/.config"
     grep -Fxq 'CONFIG_INSTRUCTION_DECODER=y' "$t/kernel/.config"
@@ -68,10 +88,15 @@ kmake -j"${JOBS:-$(nproc)}" bzImage
 mkdir -p "$out"
 python3 "$repo/scripts/measure-stream.py" "$t/kernel" "$t/ordinary.elf" > "$out/sizes.json"
 cp "$t/kernel/arch/x86/boot/bzImage" "$out/bzImage"
-if [[ $mode == both-cut ]]; then
+if [[ $mode == both-cut ]] || ((elf_stage)); then
     # Strip Kbuild's four-byte length trailer to export an ordinary standalone XZ file.
     head -c -4 "$t/kernel/arch/x86/boot/compressed/vmlinux.bin.xz" > "$out/kernel.elf.xz"
-    (cd "$out"; sha256sum bzImage kernel.elf.xz > SHA256SUMS)
+    if [[ $mode == elf-indexed ]]; then
+        cp "$t/kernel/arch/x86/boot/compressed/vmlinux.bin" "$out/kernel.elf"
+        (cd "$out"; sha256sum bzImage kernel.elf.xz kernel.elf > SHA256SUMS)
+    else
+        (cd "$out"; sha256sum bzImage kernel.elf.xz > SHA256SUMS)
+    fi
 else
     (cd "$out"; sha256sum bzImage > SHA256SUMS)
 fi

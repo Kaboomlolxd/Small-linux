@@ -1,0 +1,46 @@
+Reproducibility and runtime checks
+
+Pinned sources
+  Linux 6.1.192 archive SHA-256:
+    1e88e317e20dbc79a2cb9e3d9667e908b262d12e76eb66eed894c5460eb87fca
+  Embedded cpio SHA-256 (unchanged):
+    f5167af670d3fecb0703524e97aa9b5a283c754b12856f78f012d867c054857e
+
+Final clean rebuild
+  Command: bash scripts/build-stream-cut.sh elf-indexed
+  Checked independently against the shipped sizes.json, .config, cpio,
+  bzImage, standalone XZ stream, and raw kernel ELF; all bytes matched.
+  Cross compiler: GCC 14.3.0
+  Linker: GNU ld 2.43.1
+  Compressor: XZ Utils 5.8.1
+  QEMU: 10.1.5
+  Raw kernel ELF: 934110 bytes, SHA-256
+    799a4078db9caa2509d65fdfa9f0822a2fdcb212c53e62c17c445bc416913c93
+  Standalone XZ stream: 409752 bytes, SHA-256
+    e59d2bc6501cd9f72493212b75912bbb3a0a2d2b8cd555bc4c426207fe8d4705
+  Complete QEMU boot payload: 442880 bytes, SHA-256
+    05c3615d49b8c4e35c39e061d60c56081583680dbd5b3f0c5bf4f9a98fb1d926
+
+Clean QEMU serial demo
+  4 MiB RAM, one Pentium III TCG CPU, no disk or network:
+    echo hello > /demo.txt
+    cat /demo.txt | wc -c
+    6
+    cat /demo.txt
+    hello
+  A separate diagnostic kernel produced successful SipHash and BLAKE2s
+  self-test markers: SB. Diagnostic code is excluded from the image.
+
+Whole-MiB RAM sweep (fresh VM at each setting)
+  1 MiB: fail, no serial prompt
+  2 MiB: fail, no serial prompt
+  3 MiB: fail, guest exits before prompt
+  4 MiB: pass
+  5 MiB: pass
+  6 MiB: pass
+
+Decoder semantic equivalence
+  52 tables, 5624 entries, 90 dictionary values including zero,
+  all 63 selector pointers in three arrays match the unindexed decoder.
+
+No compiler warnings were emitted by the final clean rebuild.
