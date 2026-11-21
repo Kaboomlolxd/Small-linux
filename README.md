@@ -2,6 +2,8 @@
 
 **A 576.5 KiB Linux system with a shell, files, and pipes.** The complete guest boot payload is **590,336 bytes**: one [32-bit x86 bzImage](images/release/bzImage) with BusyBox and its root filesystem inside. A clean QEMU boot ran the demo at **4 MiB of guest RAM**. The 350 KiB stretch goal was missed by 231,936 bytes.
 
+The [boot image size audit](docs/size-audit.md) breaks down the tagged release and ranks the next experiments. It also includes a verified **586,240-byte** comparison image using the same kernel and userspace with different XZ framing.
+
 ## Boot it
 
 From the project root in a Linux or WSL terminal with `qemu-system-i386` installed, run:
