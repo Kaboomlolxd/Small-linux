@@ -7,6 +7,8 @@ mode=${1:-both-cut}
 elf_stage=0
 tiny486=0
 no_strict_rwx=0
+text_stage=0
+noearlycon=0
 case "$mode" in
     release-tuned|perf-t1|perf-tuned|perf-cut|both-cut) ;;
     elf-gc) elf_stage=1 ;;
@@ -14,12 +16,16 @@ case "$mode" in
     elf-small) elf_stage=3 ;;
     elf-indexed) elf_stage=4 ;;
     elf-486|elf-486-norwx|elf-486-min|elf-486-nocore|elf-486-noalign|elf-486-noearlycon) elf_stage=4; tiny486=1 ;;
+    elf-486-decoder) elf_stage=4; tiny486=1; text_stage=1 ;;
+    elf-486-com1) elf_stage=4; tiny486=1; text_stage=2 ;;
+    elf-486-x87) elf_stage=4; tiny486=1; text_stage=3 ;;
     *) echo "Unknown experiment: $mode" >&2; exit 2 ;;
 esac
 [[ $mode == elf-486-norwx || $mode == elf-486-min ]] && no_strict_rwx=1
+[[ $mode != elf-486-noearlycon && $text_stage == 0 ]] || noearlycon=1
 if ((tiny486)); then
     xz_recipe="$repo/experiments/kernel-elf/xz-486.args"
-    [[ $mode != elf-486-noearlycon ]] || xz_recipe="$repo/experiments/kernel-elf/xz-486-noearlycon.args"
+    ((!noearlycon)) || xz_recipe="$repo/experiments/kernel-elf/xz-486-noearlycon.args"
     export TINY_XZ_ARGS="$(cat "$xz_recipe")"
 else
     export TINY_XZ_ARGS='--check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0'
@@ -93,13 +99,20 @@ if ((tiny486)); then
     if [[ $mode == elf-486-noalign ]]; then
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/12-disable-16-byte-alignment-for-size.patch")
     fi
-    if [[ $mode == elf-486-noearlycon ]]; then
+    if ((noearlycon)); then
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/15-no-earlycon-for-serial-shell.patch")
     fi
     if ((no_strict_rwx)); then
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/14-optional-rwx-for-tiny-profile.patch")
     fi
+    text_patches=(16-reduce-decoder-callers 17-qemu-com1 18-qemu-x87)
+    for name in "${text_patches[@]:0:text_stage}"; do
+        (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/$name.patch")
+    done
     cp "$repo/config/kernel-486.fragment" "$t/kernel/kernel-486.fragment"
+    if ((text_stage)); then
+        cat "$repo/config/kernel-486-text.fragment" >> "$t/kernel/kernel-486.fragment"
+    fi
     "$t/src/scripts/kconfig/merge_config.sh" -m -O "$t/kernel" \
         "$t/kernel/.config" "$t/kernel/kernel-486.fragment"
     python3 "$repo/scripts/filter-i386-syscalls.py" \
@@ -112,7 +125,7 @@ if ((tiny486)); then
     if ((no_strict_rwx)); then
         "$t/src/scripts/config" --file "$t/kernel/.config" -d STRICT_KERNEL_RWX
     fi
-    if [[ $mode == elf-486-noearlycon ]]; then
+    if ((noearlycon)); then
         "$t/src/scripts/config" --file "$t/kernel/.config" -d SERIAL_EARLYCON
     fi
 fi
@@ -141,7 +154,7 @@ if ((tiny486)); then
     grep -Fxq '# CONFIG_CPU_SUP_INTEL is not set' "$t/kernel/.config"
     grep -Fxq 'CONFIG_INIT_STACK_NONE=y' "$t/kernel/.config"
     ((no_strict_rwx)) && grep -Fxq '# CONFIG_STRICT_KERNEL_RWX is not set' "$t/kernel/.config"
-    [[ $mode != elf-486-noearlycon ]] || ! grep -Fxq 'CONFIG_SERIAL_EARLYCON=y' "$t/kernel/.config"
+    ((!noearlycon)) || ! grep -Fxq 'CONFIG_SERIAL_EARLYCON=y' "$t/kernel/.config"
     grep -Fxq 'CONFIG_X86_TINY_GC=y' "$t/kernel/.config"
     grep -Fxq 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' "$t/kernel/.config"
 fi
@@ -154,13 +167,16 @@ kmake -j"${JOBS:-$(nproc)}" bzImage
 mkdir -p "$out"
 python3 "$repo/scripts/measure-stream.py" "$t/kernel" "$t/ordinary.elf" > "$out/sizes.json"
 if ((tiny486)); then
+    if ((text_stage)); then
+        python3 "$repo/scripts/check-text-link.py" "$t/kernel" --require-cut
+    fi
     python3 "$repo/scripts/account-kernel-elf.py" "$t/kernel" > "$out/sections.tsv"
 fi
 cp "$t/kernel/arch/x86/boot/bzImage" "$out/bzImage"
 if ((tiny486)); then
     cp "$t/kernel/arch/x86/boot/compressed/vmlinux.bin" "$out/kernel.elf"
     cp "$t/kernel/.config" "$out/kernel.config"
-    cp "$repo/config/kernel-486.fragment" "$out/kernel-486.fragment"
+    cp "$t/kernel/kernel-486.fragment" "$out/kernel-486.fragment"
     cp "$xz_recipe" "$out/xz-486.args"
     cp "$syscall_allow" "$out/syscall-keep.txt"
 fi
@@ -178,7 +194,7 @@ else
 fi
 if ((tiny486)); then
     python3 "$repo/scripts/smoke.py" "$out" --ram 4 --cpu 486 --log "$out/serial.txt"
-    if [[ $mode == elf-486-noearlycon ]]; then
+    if ((noearlycon)); then
         python3 "$repo/scripts/smoke.py" "$out" --ram 3 --cpu 486 --log "$out/serial-3MiB.txt"
     fi
     (cd "$out"; files=(bzImage kernel.elf kernel.elf.xz kernel.config \

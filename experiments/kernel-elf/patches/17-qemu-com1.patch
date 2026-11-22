@@ -1,0 +1,35 @@
+--- a/drivers/tty/serial/8250/8250_port.c
++++ b/drivers/tty/serial/8250/8250_port.c
+@@ -3226,8 +3226,21 @@
+ 	if (port->iotype != up->cur_iotype)
+ 		set_io_from_upio(port);
+ 
+-	if (flags & UART_CONFIG_TYPE)
++	/* The tiny pc machine has one ISA 16550A at COM1 on IRQ4. */
++	if (IS_ENABLED(CONFIG_X86_TINY_TEXT)) {
++		if (port->iotype != UPIO_PORT || port->iobase != 0x3f8 || port->irq != 4) {
++			port->type = PORT_UNKNOWN;
++			serial8250_release_std_resource(up);
++			return;
++		}
++		port->type = PORT_16550A;
++		port->flags |= UPF_FIXED_TYPE | UPF_FIXED_PORT;
++		port->fifosize = uart_config[PORT_16550A].fifo_size;
++		up->tx_loadsz = uart_config[PORT_16550A].tx_loadsz;
++		up->capabilities = uart_config[PORT_16550A].flags;
++	} else if (flags & UART_CONFIG_TYPE) {
+ 		autoconfig(up);
++	}
+ 
+ 	/* if access method is AU, it is a 16550 with a quirk */
+ 	if (port->type == PORT_16550A && port->iotype == UPIO_AU)
+@@ -3237,7 +3250,8 @@
+ 	if (port->type == PORT_TEGRA)
+ 		up->bugs |= UART_BUG_NOMSR;
+ 
+-	if (port->type != PORT_UNKNOWN && flags & UART_CONFIG_IRQ)
++	if (!IS_ENABLED(CONFIG_X86_TINY_TEXT) &&
++	    port->type != PORT_UNKNOWN && flags & UART_CONFIG_IRQ)
+ 		autoconfig_irq(up);
+ 
+ 	if (port->type == PORT_UNKNOWN)

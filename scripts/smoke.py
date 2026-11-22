@@ -12,13 +12,15 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT = re.compile(rb"(?:^|\n)(?:/ )?# $")
 
-def run(image, ram, timeout, log, cpu):
+def run(image, ram, timeout, log, cpu, x87_test_initrd=None):
     cmd = ["qemu-system-i386", "-machine", "pc,accel=tcg", "-cpu", cpu,
            "-m", f"{ram}M", "-nodefaults", "-nic", "none", "-display", "none",
            "-monitor", "none", "-serial", "stdio", "-no-reboot",
            "-kernel", str(image / "bzImage")]
     initrd = image / "rootfs.cpio.gz"
-    if initrd.exists():
+    if x87_test_initrd is not None:
+        cmd += ["-initrd", str(x87_test_initrd)]
+    elif initrd.exists():
         cmd += ["-initrd", str(initrd)]
     cmd += ["-append", "console=ttyS0,115200 rdinit=/bin/sh quiet"]
 
@@ -55,6 +57,12 @@ def run(image, ram, timeout, log, cpu):
         command(b"echo hello > /demo.txt", [])
         command(b"cat /demo.txt | wc -c", [b"6"])
         command(b"cat /demo.txt", [b"hello"])
+        if x87_test_initrd is not None:
+            command(b"/x87-check", [b"x87 fork and context switch OK"])
+            name = b"/" + b"abcd" * 48 + b"xyz"
+            command(b"echo pathname > " + name, [])
+            command(b"cat " + name + b" | wc -c", [b"9"])
+            print("PASS: x87 fork/context switch and 195-byte filename")
     except (ValueError, OSError) as error:
         sys.stderr.buffer.write(bytes(transcript[-4096:]) + b"\n")
         print(f"FAIL ({ram} MiB): {error}", file=sys.stderr)
@@ -82,5 +90,6 @@ if __name__ == "__main__":
     parser.add_argument("--cpu", default="pentium3", help="QEMU CPU model (default: pentium3)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per prompt")
     parser.add_argument("--log", type=Path, help="write serial transcript")
+    parser.add_argument("--x87-test-initrd", type=Path, help="supplemental test-only archive")
     args = parser.parse_args()
-    sys.exit(run(args.image, args.ram, args.timeout, args.log, args.cpu))
+    sys.exit(run(args.image, args.ram, args.timeout, args.log, args.cpu, args.x87_test_initrd))

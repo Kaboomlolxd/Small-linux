@@ -1,21 +1,21 @@
 # Tiny Serial Linux
 
-**A 384.5 KiB Linux system with a shell, files, and pipes.** The smallest verified complete guest boot payload is **393,728 bytes**: one [32-bit x86 bzImage](experiments/kernel-elf/elf-486-noearlycon/bzImage) with BusyBox and its root filesystem inside. A clean QEMU boot ran the demo at **3 MiB of guest RAM**. The 350 KiB / 358,400-byte stretch goal is missed by **35,328 bytes**.
+**A 372.5 KiB Linux system with a shell, files, and pipes.** The smallest verified complete boot image is [381,440 bytes](experiments/kernel-elf/elf-486-x87/bzImage). It runs the demo with **3 MiB** of QEMU guest RAM. The image is **23,040 bytes above** the 350 KiB (358,400-byte) stretch target.
 
-The current [fixed-QEMU 486 profile](experiments/kernel-elf/README.md#smallest-verified-profile) uses a 357,136-byte standalone XZ stream. The stream itself is 1,264 bytes below 350 KiB; the setup code, decompressor, and boot-image framing add 36,592 bytes. The image includes the initramfs once. The [profile directory](experiments/kernel-elf/elf-486-noearlycon/) contains the boot image, raw ELF, standalone XZ, resolved and fragment configs, size breakdown, RAM sweep, checksums and serial transcript.
+The latest [kernel text cuts](experiments/kernel-elf/text-cuts/README.md) removed **12,976 bytes of executable code** and **12,288 bytes from the boot image**. The raw kernel ELF is 793,747 bytes, including one 112,640-byte initramfs. They compress together to a 346,936-byte XZ stream. See the [measured profile](experiments/kernel-elf/elf-486-x87/) for the image, configuration, checksums and clean-boot transcripts.
 
 The [boot image size audit](docs/size-audit.md) breaks down the tagged release and ranks the next experiments. It also includes a verified **586,240-byte** comparison image using the same kernel and userspace with different XZ framing.
 
 The [subsequent perf and XZ experiment](experiments/stream-cut/README.md) reached **520,704 bytes (508.5 KiB)** and passed the serial demo at **4 MiB RAM**. Its report links the boot image and standalone XZ stream and measures compression changes separately from omitted kernel features.
 
-The follow-up [kernel ELF cuts](experiments/kernel-elf/README.md) first reduced the raw kernel ELF by **180,311 bytes** while retaining the demo. The current CPU-specific cuts bring the raw ELF to **815,323 bytes** and the bzImage to **393,728 bytes**. The report includes the size accounting, tested cuts, reproducible build instructions and remaining tradeoffs.
+The [earlier kernel ELF cuts](experiments/kernel-elf/README.md) reached 393,728 bytes before the latest changes to the decoder, serial driver and floating-point code.
 
 ## Boot it
 
 From the project root in a Linux or WSL terminal with `qemu-system-i386` installed, run:
 
 ```sh
-qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 3M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-486-noearlycon/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
+qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 3M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-486-x87/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
 ```
 
 The BusyBox prompt appears on the terminal. Type the two commands after the prompt:
@@ -28,9 +28,9 @@ The BusyBox prompt appears on the terminal. Type the two commands after the prom
 
 Press **Ctrl+A, then X** to quit QEMU. The next boot starts with a fresh root filesystem. The command uses TCG software emulation, one guest serial port, no virtual disks and no Ethernet. QEMU's terminal escape works through a host monitor multiplexed onto stdio.
 
-Linux starts `/bin/sh` as PID 1. In the release this is BusyBox **hush**. Its `echo` builtin writes five letters and a newline through shell redirection into the writable ramfs. For the next command the shell creates a pipe and runs the shipped `/bin/cat` and `/bin/wc` as external commands. Both names link to the same static multicall ELF. BusyBox's standalone-shell, nofork and prefer-applets options are off. There is no preset demo file or startup script that prints the answer. See the [rootfs manifest](config/rootfs.list) and [recorded serial session](evidence/release-4MiB.serial.txt).
+Linux starts `/bin/sh` as PID 1. In the release this is BusyBox **hush**. Its `echo` builtin writes five letters and a newline through shell redirection into the writable ramfs. For the next command the shell creates a pipe and runs the shipped `/bin/cat` and `/bin/wc` as external commands. Both names link to the same static multicall ELF. BusyBox's standalone-shell, nofork and prefer-applets options are off. There is no preset demo file or startup script that prints the answer. See the [rootfs manifest](config/rootfs.list) and [recorded serial session](experiments/kernel-elf/elf-486-x87/serial-3MiB.txt).
 
-## Size results
+## Original releases: size results
 
 Every row passed [the same clean-boot smoke test](scripts/smoke.py). All sizes are bytes. **Total** is the sum of the files actually passed to QEMU. The inner compressed member is already inside the bzImage; it is shown for comparison only. QEMU and its firmware are host prerequisites.
 
@@ -46,9 +46,9 @@ Every row passed [the same clean-boot smoke test](scripts/smoke.py). All sizes a
 
 Net saving from baseline: **189,798 bytes**. The last three rows tie for the smallest boot file. The release has the smallest inner member and BusyBox ELF. The two final reductions did not cross a bzImage layout alignment boundary. The release's **111,764-byte** stripped BusyBox and **113,152-byte** raw cpio are intermediate sizes; neither is added to the image total. The final cpio shares the kernel's XZ stream, so it has no separate compressed size. Each [image directory](images) contains its resolved configs, measurements and payload SHA-256. The inner-member measurement is the size of Kbuild's `vmlinux.bin.gz` or `vmlinux.bin.xz`, including Kbuild's size trailer where present.
 
-## RAM and verification
+## Original releases: RAM and verification
 
-RAM was swept independently of payload size, using QEMU 10.1.5, machine `pc`, emulated Pentium III, one vCPU and TCG. Each attempted setting started a new VM. In **whole-MiB increments from 1 through 32**, the first pass was **20 MiB for the baseline** and **4 MiB for the release**. The release passed three additional boots at 4 MiB. The 16 MiB in the example gives the interactive session headroom. See the [baseline sweep](evidence/baseline-ram.tsv) and [release sweep](evidence/release-ram.tsv) for all attempts. These are measurements for this machine and workload; they do not establish a sub-MiB threshold.
+RAM was swept independently of payload size, using QEMU 10.1.5, machine `pc`, emulated Pentium III, one vCPU and TCG. Each attempted setting started a new VM. In **whole-MiB increments from 1 through 32**, the first pass was **20 MiB for the baseline** and **4 MiB for the release**. The release passed three additional boots at 4 MiB. See the [baseline sweep](evidence/baseline-ram.tsv) and [release sweep](evidence/release-ram.tsv) for all attempts. These are measurements for this machine and workload; they do not establish a sub-MiB threshold.
 
 ```sh
 (cd images/release && sha256sum -c SHA256SUMS)
@@ -65,6 +65,8 @@ The tested host is **x86_64 Fedora 43 on WSL2**. The prebuilt cross compiler req
 ```sh
 sudo dnf install gcc make flex bison bc binutils perl gawk diffutils findutils coreutils tar gzip xz bzip2 curl-minimal openssl-devel elfutils-libelf-devel git python3 qemu-system-x86-core seabios-bin
 ```
+
+To rebuild the **current 486 image**, run `bash scripts/build-stream-cut.sh elf-486-x87`; for an independent byte comparison follow the [reproduction steps](experiments/kernel-elf/text-cuts/README.md#rebuild-and-check). The commands below rebuild the earlier tagged release.
 
 A first build downloads about 210 MiB. Run these commands from the project root; the build itself needs no root privileges:
 

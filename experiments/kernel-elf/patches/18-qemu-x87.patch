@@ -1,0 +1,22 @@
+--- a/arch/x86/include/asm/cpufeature.h
++++ b/arch/x86/include/asm/cpufeature.h
+@@ -148,7 +148,19 @@
+ #define cpu_feature_enabled(bit)	\
+ 	(__builtin_constant_p(bit) && DISABLED_MASK_BIT_SET(bit) ? 0 : static_cpu_has(bit))
+ 
++/* This one QEMU model has an x87 FPU, but no SIMD or XSAVE state. */
++#ifdef CONFIG_X86_TINY_TEXT
++#define tiny486_missing_fp(bit) (           \
++    (bit) == X86_FEATURE_FXSR || (bit) == X86_FEATURE_XMM || \
++    (bit) == X86_FEATURE_XMM2 || (bit) == X86_FEATURE_XSAVE || \
++    (bit) == X86_FEATURE_XSAVEOPT || (bit) == X86_FEATURE_XSAVEC || \
++    (bit) == X86_FEATURE_XSAVES || (bit) == X86_FEATURE_XCOMPACTED)
++#define boot_cpu_has(bit)                   \
++    (__builtin_constant_p(bit) && tiny486_missing_fp(bit) ? 0 : \
++     cpu_has(&boot_cpu_data, bit))
++#else
+ #define boot_cpu_has(bit)	cpu_has(&boot_cpu_data, bit)
++#endif
+ 
+ #define set_cpu_cap(c, bit)	set_bit(bit, (unsigned long *)((c)->x86_capability))
+ 

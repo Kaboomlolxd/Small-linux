@@ -1,0 +1,2 @@
+# Requires patch 16 and the fixed 486 profile.
+CONFIG_X86_TINY_TEXT=y

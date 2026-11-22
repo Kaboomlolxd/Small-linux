@@ -4,7 +4,11 @@ This report continues the measured Linux 6.1.192 / BusyBox 1.38.0 serial workben
 
 ## Smallest verified profile
 
-The current smallest complete guest image is [elf-486-noearlycon/bzImage](elf-486-noearlycon/bzImage), **393,728 bytes (384.5 KiB)**. It contains the kernel and initramfs. A clean QEMU boot passes at **3 MiB RAM**; 1 and 2 MiB fail to reach the prompt. The tested RAM floor and stored sweep are separate from the image size.
+The latest [486 text cuts](text-cuts/README.md) reach **381,440 bytes** (372.5 KiB), with **457,960 bytes of linked `.text`**. [Boot the image](elf-486-x87/bzImage) or use the [one-command instructions](../../README.md#boot-it). The remainder of this report documents its predecessor.
+
+## Previous 486 profile
+
+The starting image for the text cuts was [elf-486-noearlycon/bzImage](elf-486-noearlycon/bzImage), **393,728 bytes (384.5 KiB)**. It contains the kernel and initramfs. A clean QEMU boot passes at **3 MiB RAM**; 1 and 2 MiB fail to reach the prompt. The tested RAM floor and stored sweep are separate from the image size.
 
 | Component | Exact bytes | Meaning |
 |---|---:|---|
@@ -59,7 +63,7 @@ The cpio row is already part of `.init.data` in the loaded image and is shown se
 
 Memory-only areas do not add file bytes: `.bss` is 57,344 bytes and the early page-table `.brk` reservation is 1,138,688 bytes. The full breakdown is in [sections.tsv](elf-486-noearlycon/sections.tsv).
 
-Two additional kernel cuts were measured and boot-tested but did not improve the artifact size. Starting from `elf-486-min`, turning off ELF core-dump support removed 4,096 bytes from `.data`, while linker gaps grew by 3,988 bytes; the resulting raw ELF was 104 bytes larger and the XZ stream 220 bytes larger. Disabling 16-byte alignment from the same starting profile also passed but made the raw ELF 72 bytes and XZ 40 bytes larger. Their reproducible profiles are [elf-486-nocore](elf-486-nocore/sizes.json) and [elf-486-noalign](elf-486-noalign/sizes.json).
+Two additional kernel cuts were measured and boot-tested but did not improve the artifact size. Relative to `elf-486-min`, the separate strict-RWX build with ELF core-dump support disabled removed 4,096 bytes from `.data`, while linker gaps grew by 3,988 bytes; the resulting raw ELF was 104 bytes larger and the XZ stream 220 bytes larger. The separate strict-RWX build with 16-byte alignment disabled also passed but made the raw ELF 72 bytes and XZ 40 bytes larger. Their reproducible profiles are [elf-486-nocore](elf-486-nocore/sizes.json) and [elf-486-noalign](elf-486-noalign/sizes.json).
 
 ## Demo and one-command boot
 
@@ -101,6 +105,8 @@ The smoke test waits for the serial prompt, sends the literal redirection comman
 
 ## Target-specific tradeoffs
 
-This is a deliberately specialized single-vCPU QEMU `-cpu 486` workbench. It is not a general-purpose kernel configuration. The profile omits the AP trampoline and early serial diagnostics, has no Intel CPU vendor support, disables strict kernel RWX, and retains only 19 i386 syscall handlers; unlisted syscall numbers return `ENOSYS`. These choices preserve the measured shell demo on the stated QEMU machine. The regular 8250 serial console, initramfs loader, ELF executable loader, memory management, ramfs, process creation, shell, `cat`, `wc`, redirection, and pipes remain enabled. No serial ELF upload or execution loader is included.
+The noearlycon profile also restored strict kernel RWX relative to elf-486-min; the 9,792-byte difference combines both changes.
 
-The prior build history is preserved in [elf-indexed](elf-indexed/), [elf-gc](elf-gc/), and the earlier [perf and XZ report](../stream-cut/README.md). The initial working baseline remains under `images/release/`.
+This is a deliberately specialized single-vCPU QEMU `-cpu 486` workbench. It is not a general-purpose kernel configuration. The profile omits the AP trampoline and early serial diagnostics, has no Intel CPU vendor support, retains strict kernel RWX, and retains only 19 i386 syscall handlers; unlisted syscall numbers return `ENOSYS`. These choices preserve the measured shell demo on the stated QEMU machine. The regular 8250 serial console, initramfs loader, ELF executable loader, memory management, ramfs, process creation, shell, `cat`, `wc`, redirection, and pipes remain enabled. No serial ELF upload or execution loader is included.
+
+The prior build history is preserved in [elf-indexed](elf-indexed/), [elf-gc](elf-gc/), and the earlier [perf and XZ report](../stream-cut/README.md). The initial working baseline remains under `images/baseline/`.

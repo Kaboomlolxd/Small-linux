@@ -1,0 +1,15 @@
+symbol	noearlycon	decoder	com1	x87
+serial8250_config_port	2190	2190	135	135
+fixup_exception	350	223	223	223
+insn_decode	77	-	-	-
+insn_get_addr_ref	608	-	-	-
+fpu__init_system_xstate	1455	1455	1455	1
+__fpu_restore_sig	841	841	841	-
+copy_fpstate_to_sigframe	490	490	490	244
+apply_alternatives	297	290	290	290
+cpu_select_mitigations	2573	2573	2573	2573
+copy_process	4478	4478	4478	4478
+balance_dirty_pages_ratelimited_flags	1946	1946	1946	1946
+n_tty_receive_buf_standard	1598	1598	1598	1598
+load_elf_binary	3448	3448	3448	3448
+path_openat	1698	1698	1698	1698

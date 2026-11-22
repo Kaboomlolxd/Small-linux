@@ -1,0 +1,9 @@
+{
+  "kernel_elf_bytes": 806939,
+  "kernel_elf_sha256": "bc8140eec6c42b0bed5791595bcdb5be00576765c1608cdf74e4bac24c6efa61",
+  "xz_stream_bytes": 352136,
+  "kbuild_member_bytes": 352140,
+  "total_guest_boot_bytes": 385536,
+  "bzImage_sha256": "fe82121a0de3e247178254b543b6308bd24136e720817672816fae632b0e545d",
+  "program_headers_and_load_bytes_match": true
+}

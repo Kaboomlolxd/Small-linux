@@ -1,0 +1,93 @@
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -135,7 +135,7 @@
+ 	select CLOCKSOURCE_WATCHDOG
+ 	# Word-size accesses may read uninitialized data past the trailing \0
+ 	# in strings and cause false KMSAN reports.
+-	select DCACHE_WORD_ACCESS		if !KMSAN
++	select DCACHE_WORD_ACCESS		if !KMSAN && !X86_TINY_TEXT
+ 	select DYNAMIC_SIGFRAME
+ 	select EDAC_ATOMIC_SCRUB
+ 	select EDAC_SUPPORT
+@@ -307,6 +307,10 @@
+ 	depends on X86_TINY_NO_PERF && !SMP
+ 	select HAVE_LD_DEAD_CODE_DATA_ELIMINATION
+ 
++config X86_TINY_TEXT
++	bool "Use small text paths for the fixed QEMU 486 guest"
++	depends on X86_TINY_GC && M486 && !PRINTK
++
+ config INSTRUCTION_DECODER
+ 	def_bool y
+ 	depends on KPROBES || PERF_EVENTS || UPROBES || X86_TINY_NO_PERF
+--- a/arch/x86/include/asm/word-at-a-time.h
++++ b/arch/x86/include/asm/word-at-a-time.h
+@@ -77,6 +77,7 @@
+  * and the next page not being mapped, take the exception and
+  * return zeroes in the non-existing part.
+  */
++#ifndef CONFIG_X86_TINY_TEXT
+ static inline unsigned long load_unaligned_zeropad(const void *addr)
+ {
+ 	unsigned long ret;
+@@ -91,4 +92,6 @@
+ 	return ret;
+ }
+ 
++#endif /* !CONFIG_X86_TINY_TEXT */
++
+ #endif /* _ASM_WORD_AT_A_TIME_H */
+--- a/arch/x86/mm/extable.c
++++ b/arch/x86/mm/extable.c
+@@ -53,6 +53,7 @@
+  * of size 'long', and the exception fixup must always point to right
+  * after the instruction.
+  */
++#ifndef CONFIG_X86_TINY_TEXT
+ static bool ex_handler_zeropad(const struct exception_table_entry *e,
+ 			       struct pt_regs *regs,
+ 			       unsigned long fault_addr)
+@@ -93,6 +94,8 @@
+ 	*reg = *(unsigned long *)addr >> (offset * 8);
+ 	return ex_handler_default(e, regs);
+ }
++
++#endif
+ 
+ static bool ex_handler_fault(const struct exception_table_entry *fixup,
+ 			     struct pt_regs *regs, int trapnr)
+@@ -269,8 +272,10 @@
+ 		return ex_handler_sgx(e, regs, trapnr);
+ 	case EX_TYPE_UCOPY_LEN:
+ 		return ex_handler_ucopy_len(e, regs, trapnr, reg, imm);
++#ifndef CONFIG_X86_TINY_TEXT
+ 	case EX_TYPE_ZEROPAD:
+ 		return ex_handler_zeropad(e, regs, fault_addr);
++#endif
+ 	}
+ 	BUG();
+ }
+--- a/arch/x86/kernel/traps.c
++++ b/arch/x86/kernel/traps.c
+@@ -765,7 +765,7 @@
+ 
+ 	if (error_code)
+ 		snprintf(desc, sizeof(desc), "segment-related " GPFSTR);
+-	else
++	else if (!IS_ENABLED(CONFIG_X86_TINY_TEXT))
+ 		hint = get_kernel_gp_address(regs, &gp_addr);
+ 
+ 	if (hint != GP_NO_HINT)
+--- a/arch/x86/kernel/alternative.c
++++ b/arch/x86/kernel/alternative.c
+@@ -350,7 +350,9 @@
+ 		text_poke_early(instr, insn_buff, insn_buff_sz);
+ 
+ next:
+-		optimize_nops(instr, a->instrlen);
++		/* Plain NOP padding already executes correctly on a 486. */
++		if (!IS_ENABLED(CONFIG_X86_TINY_TEXT))
++			optimize_nops(instr, a->instrlen);
+ 	}
+ 
+ 	kasan_enable_current();

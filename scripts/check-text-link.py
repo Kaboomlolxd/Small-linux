@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Check the decoder's removal and live exception table in the linked guest."""
+import argparse
+from pathlib import Path
+import struct
+
+
+def inspect(build, require_cut):
+    elf = (build / 'vmlinux').read_bytes()
+    if elf[:6] != b'\x7fELF\x01\x01':
+        raise ValueError('expected little-endian ELF32')
+    off, = struct.unpack_from('<I', elf, 32)
+    stride, n, names = struct.unpack_from('<HHH', elf, 46)
+    rows = [struct.unpack_from('<10I', elf, off + i * stride) for i in range(n)]
+    table, = [(pos, size) for name, _, _, _, pos, size, *_ in rows
+              if elf.startswith(b'__ex_table\0', rows[names][4] + name)]
+    pos, size = table
+    # Linux 6.1 x86: relative insn/fixup addresses, then packed type and flags.
+    types = [data & 255 for _, _, data in struct.iter_unpack('<iiI', elf[pos:pos+size])]
+    symbols = {row.split()[-1] for row in (build / 'System.map').read_text().splitlines()}
+    decoder = {'insn_decode', 'inat_primary_table', 'insn_get_addr_ref'} & symbols
+    print(f'exception entries: {len(types)}; EX_TYPE_ZEROPAD: {types.count(20)}')
+    print('linked decoder symbols checked:', ', '.join(sorted(decoder)) or 'none')
+    if require_cut:
+        config = set((build / '.config').read_text().splitlines())
+        needed = {'CONFIG_X86_TINY_TEXT=y', 'CONFIG_STRICT_KERNEL_RWX=y',
+                  'CONFIG_M486=y', 'CONFIG_SERIAL_8250_CONSOLE=y'}
+        if needed - config or 'CONFIG_DCACHE_WORD_ACCESS=y' in config:
+            raise ValueError('unexpected resolved config for the text profile')
+        if not types or 20 in types or decoder:
+            raise ValueError('unexpected decoder dependency or empty exception table')
+        if {'apply_alternatives', 'fixup_exception', 'serial8250_config_port'} - symbols:
+            raise ValueError('expected alternatives, fixups and UART to remain')
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('build', type=Path)
+    p.add_argument('--require-cut', action='store_true')
+    a = p.parse_args()
+    inspect(a.build, a.require_cut)
