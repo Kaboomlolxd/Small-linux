@@ -1,79 +1,106 @@
 # Cutting the kernel ELF
 
-This follow-up holds Linux 6.1.192, BusyBox 1.38.0, the cpio, compiler flags, and XZ recipe fixed while reducing the i386 kernel image. The release and the earlier perf/XZ experiments remain available. Each experiment starts with the same working, serial-bootable profile.
+This report continues the measured Linux 6.1.192 / BusyBox 1.38.0 serial workbench. The original working build and prior kernel cuts are preserved. Every retained profile is built from pinned inputs; the newest profile boots a fresh QEMU i386 486 guest into a BusyBox shell and passes the file-and-pipe demo.
 
-## Smallest verified build
+## Smallest verified profile
 
-The smallest image in this series is [elf-indexed/bzImage](elf-indexed/bzImage), **442,880 bytes (432.5 KiB)**. Its raw decompressed kernel ELF is [934,110 bytes](elf-indexed/kernel.elf), of which exactly **112,640 bytes** are the embedded cpio. Subtracting that unchanged filesystem, the kernel ELF itself is **821,470 bytes**. Relative to the previous 1,114,421-byte ELF, the ELF shrank **180,311 bytes** overall and the kernel exclusive of the cpio shrank the same amount. The XZ stream is **409,752 bytes** (Kbuild's embedded member has a four-byte length trailer); the complete bzImage is the guest payload and contains that stream once.
+The current smallest complete guest image is [elf-486-noearlycon/bzImage](elf-486-noearlycon/bzImage), **393,728 bytes (384.5 KiB)**. It contains the kernel and initramfs. A clean QEMU boot passes at **3 MiB RAM**; 1 and 2 MiB fail to reach the prompt. The tested RAM floor and stored sweep are separate from the image size.
 
-The image misses the 350 KiB / 358,400-byte stretch target by **84,480 bytes (82.5 KiB)**. A fresh QEMU boot passed at **4 MiB RAM**. A sweep from 1 through 6 MiB shows 4 MiB as the lowest tested whole-MiB setting that passes; RAM and file size are separate measurements.
+| Component | Exact bytes | Meaning |
+|---|---:|---|
+| Raw kernel ELF | **815,323** | Includes the initramfs cpio exactly once |
+| Embedded cpio | 112,640 | Inside the raw kernel ELF; do not add it again |
+| Raw kernel ELF less cpio | **702,683** | Kernel load image alone |
+| Standalone XZ stream | **357,136** | Compressed inner kernel stream |
+| Kbuild XZ member | 357,140 | XZ stream plus its four-byte length trailer |
+| Complete bzImage | **393,728** | The only guest boot payload |
 
-Every row passed the serial smoke test at 4 MiB with a newly started QEMU guest. The test sends 'echo hello > /demo.txt' and then 'cat /demo.txt | wc -c', requires the pipe output to be exactly '6', and reads 'hello' back from the file. These are raw on-disk sizes, not sums of intermediate ELF, cpio, and XZ representations.
+The 350 KiB stretch target is 358,400 bytes. The complete image is **35,328 bytes above it**. The compressed stream by itself is 1,264 bytes below 350 KiB, but the setup code, decompressor, and boot-image framing bring the complete payload to 393,728 bytes. The kernel image embeds its root filesystem once.
 
-| Build | Change added | Raw kernel ELF | Raw ELF less cpio | XZ stream | bzImage | Change to bzImage |
-|---|---|---:|---:|---:|---:|---:|
-| [previous working image](../stream-cut/both-cut/sizes.json) | perf disabled; ELF metadata omitted | 1,114,421 | 1,001,781 | 487,944 | 520,704 | — |
-| [elf-gc](elf-gc/sizes.json) | Retain linker tables explicitly, then garbage-collect unused input sections | 966,846 | 854,206 | 415,588 | 451,072 | −69,632 |
-| [elf-rounds](elf-rounds/sizes.json) | Share SipHash/HalfSipHash permutations and loop BLAKE2s rounds | 958,654 | 846,014 | 414,536 | 451,072 | 0 |
-| [elf-small](elf-small/sizes.json) | Fold BLAKE2s test vectors into one checked digest | 950,494 | 837,854 | 409,736 | 442,880 | −8,192 |
-| [elf-indexed](elf-indexed/sizes.json) | Intern repeated x86 instruction-decoder attributes | **934,110** | **821,470** | **409,752** | **442,880** | 0 |
+The checked-in [profile directory](elf-486-noearlycon/) includes the boot image, raw kernel ELF, standalone XZ, resolved config, config fragment, syscall allowlist, section accounting, size JSON, serial transcript, RAM sweep, validation notes, and checksums.
 
-The cumulative raw ELF savings by step are **147,575**, **8,192**, **8,160**, and **16,384 bytes**. Compression and bzImage layout have their own thresholds: the round-sharing cut produced a 1,052-byte smaller XZ stream but no smaller boot image. The final dictionary cut removed 16,384 more raw bytes but made the XZ stream 16 bytes larger, with no further bzImage saving. The first and third changes crossed boot-image layout boundaries.
+## What changed in the latest cut
 
-## What the ELF reduction contains
+The previous 486 profile retained serial early-console support even though this boot command does not request `earlycon=`. The new patch removes the 8250 console's Kconfig dependency on that helper and explicitly disables the hidden option. It keeps `SERIAL_8250_CONSOLE`, the ttyS0 UART, and ordinary interactive serial I/O. The exact demo still passes from a new QEMU process.
 
-The [section accounting](sections.tsv) compares loadable file sections before and after linker garbage collection. It confirms that the initramfs bytes are identical and counted once, inside '.init.data'.
+| Profile / additional change | Raw kernel ELF | ELF less cpio | XZ stream | bzImage | Result |
+|---|---:|---:|---:|---:|---|
+| [elf-indexed](elf-indexed/sizes.json): prior general i686 cut | 934,110 | 821,470 | 409,752 | 442,880 | Passed on Pentium III, 4 MiB |
+| [elf-486](elf-486/sizes.json): fixed 486, 28 syscall handlers | 825,219 | 712,579 | 358,764 | 393,728 | Passed on 486, 4 MiB |
+| [elf-486-norwx](elf-486-norwx/sizes.json): disable strict kernel RWX | 825,115 | 712,475 | 358,616 | 393,728 | −104 raw bytes, −148 XZ bytes |
+| [elf-486-min](elf-486-min/sizes.json): retain only the 19 handlers used by the smoke session | 825,115 | 712,475 | 357,776 | 393,728 | Raw ELF unchanged; XZ −840 bytes |
+| [elf-486-noearlycon](elf-486-noearlycon/sizes.json): drop unused early-console support | **815,323** | **702,683** | **357,136** | **393,728** | **−9,792 raw bytes and −640 XZ bytes** from the 19-handler `elf-486-min` profile |
 
-| Loadable ELF area | Before | After GC and later cuts | Change |
-|---|---:|---:|---:|
-| '.text' | 697,136 | 544,784 | −152,352 |
-| '.rodata' | 79,072 | 58,584 | −20,488 |
-| '.data' | 81,056 | 79,200 | −1,856 |
-| '.init.data' excluding cpio | 57,012 | 48,820 | −8,192 |
-| '.exit.text' | 85 | 0 | −85 |
-| ELF headers and alignment gaps | 14,523 | 17,216 | +2,693 |
-| all other file-backed loadable sections | 72,897 | 72,866 | −31 |
-| embedded cpio | 112,640 | 112,640 | 0 |
-| **Raw kernel ELF** | **1,114,421** | **934,110** | **−180,311** |
+The last raw-ELF reduction removes **9,792 bytes**. Against the immediately preceding 19-handler profile the re-searched XZ stream saves 640 bytes. The bzImage stays at the same 393,728-byte layout boundary, so the raw and XZ improvements do not change the file size passed to QEMU yet.
 
-The non-file-backed '.bss' shrinks from 61,440 to 57,344 bytes. The '.brk' runtime reservation remains 1,138,688 bytes; neither contributes file contents to the raw ELF size.
+A 100-encoding lossless XZ search was rerun on the new ELF. Its winner is archived under [xz-search-486-noearlycon](xz-search-486-noearlycon/); the exact recipe is [xz-486-noearlycon.args](xz-486-noearlycon.args). The selected stream is byte-for-byte identical to the checked-in `kernel.elf.xz`.
 
-The build enables GCC function/data sections and GNU ld section garbage collection only for this measured single-CPU i686 profile. The linker script explicitly retains registration tables that are traversed by address range rather than ordinary relocations: scheduler classes, CPU and APIC driver tables, alternatives, exception metadata, parameters, vvars and the brk reservations. This keeps the kernel's control tables and 1,138,688-byte runtime brk reservation intact while unused code and constants are dropped. 'X86_TINY_GC' is an experimental, opt-in kernel patch; validate it again for any different CPU, config, linker or kernel release.
+### Raw ELF area accounting
 
-The BLAKE2s change checks every result against the incremental-update result, compares each split-call result with its one-shot result, then checks a digest over all 256 known answers. The 256 individual answers and the aggregate were cross-checked with Python's independent BLAKE2s implementation. The former 8,192-byte expected-output table becomes 32 bytes. This compresses worse by 32 bytes than simply dropping that table, but retains a boot-time aggregate answer check. A separate diagnostic build marked successful BLAKE2s and SipHash self-tests with 'B' and 'S' on QEMU's debug port; that instrumentation is not in the shipped image.
+The cpio row is already part of `.init.data` in the loaded image and is shown separately only to make its size visible. It is counted once in the total.
 
-The instruction decoder remains present and working. The indexed version stores each of 5,624 opcode-table entries as a byte selecting one of 90 attribute values. The checker compares every expanded table entry, all three selector arrays, and their 63 pointers against the original compiled decoder tables. This trades an extra lookup for 16,384 fewer raw bytes; it is appropriate for the tiny boot-workbench target, not a decoder-performance build.
+| File-backed area | Bytes |
+|---|---:|
+| `.text` | 470,936 |
+| `.rodata` | 46,296 |
+| `__param` | 400 |
+| `__ex_table` | 3,048 |
+| ELF notes | 124 |
+| `.data` | 78,432 |
+| `.vvar` | 4,096 |
+| `.init.text` | 52,988 |
+| `.altinstr_aux` | 1,962 |
+| `.init.data` excluding cpio | 26,460 |
+| Embedded cpio | 112,640 |
+| `.altinstructions` | 5,220 |
+| `.altinstr_replacement` | 1,623 |
+| ELF headers and file gaps | 11,098 |
+| **Raw kernel ELF total** | **815,323** |
 
-## Where to look next
+Memory-only areas do not add file bytes: `.bss` is 57,344 bytes and the early page-table `.brk` reservation is 1,138,688 bytes. The full breakdown is in [sections.tsv](elf-486-noearlycon/sections.tsv).
 
-These are investigation targets, not already-measured savings. Rebuild and boot after changing one at a time.
+Two additional kernel cuts were measured and boot-tested but did not improve the artifact size. Starting from `elf-486-min`, turning off ELF core-dump support removed 4,096 bytes from `.data`, while linker gaps grew by 3,988 bytes; the resulting raw ELF was 104 bytes larger and the XZ stream 220 bytes larger. Disabling 16-byte alignment from the same starting profile also passed but made the raw ELF 72 bytes and XZ 40 bytes larger. Their reproducible profiles are [elf-486-nocore](elf-486-nocore/sizes.json) and [elf-486-noalign](elf-486-noalign/sizes.json).
 
-| Rank | Candidate | Why look there | Cost or constraint |
-|---|---|---|---|
-| 1 | Dead x86 firmware and kernel-loading paths | The final image still contains the 2.6 KiB 'e820_table_kexec_init' object even though 'CONFIG_KEXEC' is off, plus a 3.5 KiB 'load_elf_binary' implementation. Audit reachability, relocation references and linker-retained tables around E820/kexec first. | 'load_elf_binary' is needed to launch the static BusyBox ELF from initramfs. Removing it breaks boot. E820 state can also support firmware-memory setup independently of the user-facing kexec option. |
-| 2 | Remaining x86 decoder tables and consumers | The indexed decoder still includes its shared dictionary, selectors and lookup code after the repeated attribute values were packed. Check whether any in-tree boot path actually calls remaining decode interfaces in this config. | Decoder users include instruction fixups and exception paths. Drop an interface only after proving there are no call sites and the kernel still boots and runs the shell. |
-| 3 | Generic syscalls, process management and VFS | The final symbols still include 'copy_process' (4,495 bytes), 'path_openat' (1,695), and '__ia32_sys_ioctl' (1,547). Revisit configuration and syscall reachability around process creation, files and terminal setup. | The pipeline creates a child process, opens '/demo.txt', reads it, and connects pipes. These core paths are exercised by the required demo; broad VFS or process cuts are risky. |
-| 4 | Serial TTY and line discipline | 'serial8250_config_port' is 2,226 bytes and 'n_tty_receive_buf_standard' is 1,657 bytes in the final linked symbols. The shell uses both the UART and canonical TTY line discipline. | Retain one working UART, an interactive shell, line editing/input behavior required by the session, and the prompt. |
-| 5 | Mitigation and architecture setup | Inspect the remaining Pentium III-compatible setup and mitigation branches using the resolved config and linker map. | Disabling security workarounds requires a precise CPU threat-model choice. Compare boot size and behavior before trading protections. |
+## Demo and one-command boot
 
-For scale, GC removed **152,352 bytes from '.text'** and **20,488 from '.rodata'**, including substantial unreferenced library and kernel feature code. It did not remove all global startup, MM, VFS, scheduler, syscall or interrupt code, because live Linux paths still reach those areas. The existing [boot size audit](../../docs/size-audit.md) describes the larger pre-GC feature groups and remaining constraints.
-
-## Build, boot, and verify
-
-From the project root in Fedora WSL or Linux, run this to freshly unpack pinned Linux and rebuild the final profile:
-
-~~~sh
-bash scripts/build-stream-cut.sh elf-indexed
-~~~
-
-It verifies the pinned Linux archive and unchanged cpio, applies the four patches cumulatively, checks the GC config, builds with the fixed size compiler and XZ recipe, verifies the decompressed ELF layout and XZ member, and runs the serial smoke test at 4 MiB. The fresh build directory and output sizes are printed. The [resolved config](kernel.config), [four source patches](patches), [build script](../../scripts/build-stream-cut.sh), [smoke test](../../scripts/smoke.py), [section-accounting script](../../scripts/account-kernel-elf.py), and [decoder equivalence check](../../scripts/check-decoder-tables.py) are included.
-
-To boot the checked-in image:
+From the project root in Linux or WSL, start the checked-in image with:
 
 ~~~sh
-qemu-system-i386 -machine pc,accel=tcg -cpu pentium3 -m 4M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-indexed/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
+qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 3M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-486-noearlycon/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
 ~~~
 
-At the prompt, enter the two commands exactly as written above. Press **Ctrl+A, then X** to quit. The image contains its own in-memory filesystem; QEMU needs no disk, network interface or guest downloads.
+At the shell prompt, enter the two required lines. The second command runs the shipped `cat` and `wc` applets through a real shell pipe, and prints `6`:
 
-The clean rebuild's artifact hashes are in [SHA256SUMS](elf-indexed/SHA256SUMS), the serial session is [serial.txt](elf-indexed/serial.txt), and the RAM sweep is [ram.tsv](elf-indexed/ram.tsv). [Validation notes](validation.txt) record the clean rebuild match, tool versions, decoder check, and separate self-test run. The standalone decompressed ELF and XZ stream are provided for analysis; QEMU boots the bzImage. The stream check verifies that the shipped ELF is exactly the XZ stream's decompressed data.
+~~~console
+/ # echo hello > /demo.txt
+/ # cat /demo.txt | wc -c
+6
+~~~
+
+BusyBox `hush` provides the interactive shell and `echo` builtin. `cat` and `wc` are external applets from the same statically linked BusyBox image. Redirection writes into the writable in-memory root. Each boot starts with a fresh file system. The guest needs no disk, network interface, or post-boot download.
+
+## Rebuild and verify
+
+The reproducible build command unpacks pinned Linux sources, applies the checked-in kernel patches and config fragments, rebuilds the embedded initramfs, compiles the image, and runs the serial smoke test:
+
+~~~sh
+bash scripts/build-stream-cut.sh elf-486-noearlycon
+~~~
+
+The source pins Linux **6.1.192** and BusyBox **1.38.0**. The build verifies the Linux tarball SHA-256 (`1e88e317e20dbc79a2cb9e3d9667e908b262d12e76eb66eed894c5460eb87fca`), BusyBox tarball SHA-256 (`34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2`), and cpio SHA-256 (`f5167af670d3fecb0703524e97aa9b5a283c754b12856f78f012d867c054857e`). Other host inputs and versions are recorded in [validation.txt](elf-486-noearlycon/validation.txt). A cross compiler and the source downloads are host-side build requirements; the guest itself boots offline.
+
+To repeat the clean boot test and RAM sweep:
+
+~~~sh
+python3 scripts/smoke.py experiments/kernel-elf/elf-486-noearlycon --ram 3 --cpu 486
+python3 scripts/ram-sweep.py experiments/kernel-elf/elf-486-noearlycon --max 6 --jobs 1 --timeout 12 --cpu 486
+(cd experiments/kernel-elf/elf-486-noearlycon && sha256sum -c SHA256SUMS)
+~~~
+
+The smoke test waits for the serial prompt, sends the literal redirection command and the literal pipeline, checks that the pipe result is exactly `6`, and reads the file back as `hello`. It launches a fresh QEMU guest for each test. The stored [RAM sweep](elf-486-noearlycon/ram.tsv) passes at 3–6 MiB and fails at 1–2 MiB.
+
+## Target-specific tradeoffs
+
+This is a deliberately specialized single-vCPU QEMU `-cpu 486` workbench. It is not a general-purpose kernel configuration. The profile omits the AP trampoline and early serial diagnostics, has no Intel CPU vendor support, disables strict kernel RWX, and retains only 19 i386 syscall handlers; unlisted syscall numbers return `ENOSYS`. These choices preserve the measured shell demo on the stated QEMU machine. The regular 8250 serial console, initramfs loader, ELF executable loader, memory management, ramfs, process creation, shell, `cat`, `wc`, redirection, and pipes remain enabled. No serial ELF upload or execution loader is included.
+
+The prior build history is preserved in [elf-indexed](elf-indexed/), [elf-gc](elf-gc/), and the earlier [perf and XZ report](../stream-cut/README.md). The initial working baseline remains under `images/release/`.

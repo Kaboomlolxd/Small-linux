@@ -1,0 +1,46 @@
+Reproducible 486 profile validation
+
+Build command
+  bash scripts/build-stream-cut.sh elf-486-noearlycon
+  The script starts from a fresh extraction of pinned Linux 6.1.192 and applies
+  the checked-in config fragment, source patches, syscall allowlist and XZ recipe.
+  It rebuilds the embedded root filesystem and runs clean 4 MiB and 3 MiB QEMU
+  serial smoke tests.
+
+Pinned inputs
+  Linux 6.1.192 tarball SHA-256:
+    1e88e317e20dbc79a2cb9e3d9667e908b262d12e76eb66eed894c5460eb87fca
+  BusyBox 1.38.0 tarball SHA-256:
+    34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
+  Embedded cpio SHA-256:
+    f5167af670d3fecb0703524e97aa9b5a283c754b12856f78f012d867c054857e
+
+Measured output
+  Raw kernel ELF, including the cpio once: 815,323 bytes
+  Standalone XZ stream: 357,136 bytes
+  Kbuild XZ member, including its four-byte length trailer: 357,140 bytes
+  Complete guest payload (bzImage): 393,728 bytes
+  bzImage SHA-256:
+    271e72554769b2fa9eb23c3adad5b7de95acd4adddd213b2de6e4d479d47dc01
+  Raw kernel ELF SHA-256:
+    44481cfdc84756feb006b08353242d380448510ff4dc74133520dc05849648cf
+
+Clean QEMU serial demo
+  QEMU 10.1.5, pc machine, TCG, CPU 486, 3 MiB RAM, no disk or NIC.
+  echo hello > /demo.txt
+  cat /demo.txt | wc -c
+  6
+  cat /demo.txt
+  hello
+
+RAM sweep
+  Each whole-MiB setting started a new guest. 1 and 2 MiB fail to reach a
+  prompt; 3, 4, 5, and 6 MiB pass. See ram.tsv.
+
+Host used for the measured build
+  Fedora 43 under WSL2
+  Cross GCC 14.3.0; GNU ld 2.43.1; XZ Utils 5.8.1; QEMU 10.1.5
+
+The complete boot payload is 35,328 bytes above the 358,400-byte stretch goal.
+The XZ stream alone is 1,264 bytes below 358,400; the setup stub, decompressor,
+and boot-image framing are included in bzImage, not in a separate payload.

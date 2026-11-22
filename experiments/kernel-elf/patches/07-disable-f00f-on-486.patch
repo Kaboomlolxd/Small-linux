@@ -1,0 +1,11 @@
+--- a/arch/x86/Kconfig.cpu
++++ b/arch/x86/Kconfig.cpu
+@@ -324,7 +324,7 @@
+ 
+ config X86_F00F_BUG
+ 	def_bool y
+-	depends on M586MMX || M586TSC || M586 || M486SX || M486
++	depends on (M586MMX || M586TSC || M586 || M486SX || M486) && !X86_TINY_GC
+ 
+ config X86_INVD_BUG
+ 	def_bool y

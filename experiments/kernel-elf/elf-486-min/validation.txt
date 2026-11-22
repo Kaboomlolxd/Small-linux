@@ -1,0 +1,43 @@
+Reproducible 486 profile validation
+
+Build command
+  bash scripts/build-stream-cut.sh elf-486-min
+  Builds from a fresh extraction of pinned Linux 6.1.192. The BusyBox 1.38.0
+  initramfs is regenerated from the pinned release work files.
+
+Pinned inputs
+  Linux 6.1.192 archive SHA-256:
+    1e88e317e20dbc79a2cb9e3d9667e908b262d12e76eb66eed894c5460eb87fca
+  Embedded cpio SHA-256:
+    f5167af670d3fecb0703524e97aa9b5a283c754b12856f78f012d867c054857e
+
+Measured output
+  Raw kernel ELF, including one 112,640-byte cpio: 825,115 bytes
+  Standalone XZ stream: 357,776 bytes
+  Kbuild XZ member, including its 4-byte length trailer: 357,780 bytes
+  Complete guest payload (bzImage): 393,728 bytes
+  bzImage SHA-256:
+    80f85f28b17aa7e48d585ae61aee48d2acec080b08d2df89fa67722c6f18fabb
+  Raw kernel ELF SHA-256:
+    b46d3cdda79b92a805c0b9de1cbf28aae2cd9831a3032b8c2662c3bd3788bc0b
+
+Clean QEMU serial demo
+  QEMU 10.1.5, pc machine, TCG, CPU 486, 4 MiB RAM, no disk or NIC.
+  echo hello > /demo.txt
+  cat /demo.txt | wc -c
+  6
+  cat /demo.txt
+  hello
+
+Whole-MiB RAM sweep with a new QEMU guest at every size is in ram.tsv.
+The lowest passing setting is 3 MiB; 1 and 2 MiB fail before the prompt.
+
+Tool versions on the tested Fedora 43 WSL2 host
+  Cross GCC: 14.3.0
+  GNU ld: 2.43.1
+  XZ Utils: 5.8.1
+  QEMU: 10.1.5
+
+The complete boot payload is 35,328 bytes above the 358,400-byte stretch
+target. The XZ stream alone is 624 bytes below that threshold; it is embedded
+inside bzImage and is not a separate guest payload.

@@ -1,0 +1,1 @@
+--check=crc32 --x86 --lzma2=preset=6,dict=1MiB,lc=4,pb=1,lp=0,nice=128,depth=256

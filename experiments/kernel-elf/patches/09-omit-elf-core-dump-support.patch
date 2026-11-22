@@ -1,0 +1,19 @@
+--- a/fs/Kconfig.binfmt
++++ b/fs/Kconfig.binfmt
+@@ -5,6 +5,6 @@ config BINFMT_ELF
+ 	bool "Kernel support for ELF binaries"
+ 	depends on MMU
+-	select ELFCORE
++	select ELFCORE if !X86_TINY_GC
+ 	default y
+ 	help
+ 	  ELF (Executable and Linkable Format) is a format for libraries and
+@@ -41,6 +41,6 @@ config COMPAT_BINFMT_ELF
+ config COMPAT_BINFMT_ELF
+ 	def_bool y
+ 	depends on COMPAT && BINFMT_ELF
+-	select ELFCORE
++	select ELFCORE if !X86_TINY_GC
+ 
+ config ARCH_BINFMT_ELF_STATE
+ 	bool

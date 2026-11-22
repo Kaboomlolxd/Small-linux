@@ -1,19 +1,21 @@
 # Tiny Serial Linux
 
-**A 576.5 KiB Linux system with a shell, files, and pipes.** The complete guest boot payload is **590,336 bytes**: one [32-bit x86 bzImage](images/release/bzImage) with BusyBox and its root filesystem inside. A clean QEMU boot ran the demo at **4 MiB of guest RAM**. The 350 KiB stretch goal was missed by 231,936 bytes.
+**A 384.5 KiB Linux system with a shell, files, and pipes.** The smallest verified complete guest boot payload is **393,728 bytes**: one [32-bit x86 bzImage](experiments/kernel-elf/elf-486-noearlycon/bzImage) with BusyBox and its root filesystem inside. A clean QEMU boot ran the demo at **3 MiB of guest RAM**. The 350 KiB / 358,400-byte stretch goal is missed by **35,328 bytes**.
+
+The current [fixed-QEMU 486 profile](experiments/kernel-elf/README.md#smallest-verified-profile) uses a 357,136-byte standalone XZ stream. The stream itself is 1,264 bytes below 350 KiB; the setup code, decompressor, and boot-image framing add 36,592 bytes. The image includes the initramfs once. The [profile directory](experiments/kernel-elf/elf-486-noearlycon/) contains the boot image, raw ELF, standalone XZ, resolved and fragment configs, size breakdown, RAM sweep, checksums and serial transcript.
 
 The [boot image size audit](docs/size-audit.md) breaks down the tagged release and ranks the next experiments. It also includes a verified **586,240-byte** comparison image using the same kernel and userspace with different XZ framing.
 
 The [subsequent perf and XZ experiment](experiments/stream-cut/README.md) reached **520,704 bytes (508.5 KiB)** and passed the serial demo at **4 MiB RAM**. Its report links the boot image and standalone XZ stream and measures compression changes separately from omitted kernel features.
 
-The follow-up [kernel ELF cuts](experiments/kernel-elf/README.md) reduced the raw kernel ELF by **180,311 bytes** while retaining the demo. The smallest verified bzImage is **442,880 bytes**, boots at 4 MiB, and includes section accounting, reproducible build instructions, and a map of where to look next.
+The follow-up [kernel ELF cuts](experiments/kernel-elf/README.md) first reduced the raw kernel ELF by **180,311 bytes** while retaining the demo. The current CPU-specific cuts bring the raw ELF to **815,323 bytes** and the bzImage to **393,728 bytes**. The report includes the size accounting, tested cuts, reproducible build instructions and remaining tradeoffs.
 
 ## Boot it
 
 From the project root in a Linux or WSL terminal with `qemu-system-i386` installed, run:
 
 ```sh
-qemu-system-i386 -machine pc,accel=tcg -cpu pentium3 -m 16M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel images/release/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
+qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 3M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-486-noearlycon/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
 ```
 
 The BusyBox prompt appears on the terminal. Type the two commands after the prompt:

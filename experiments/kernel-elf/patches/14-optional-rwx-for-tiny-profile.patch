@@ -1,0 +1,8 @@
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -94,4 +94,5 @@
+ 	select ARCH_HAS_SET_MEMORY
+ 	select ARCH_HAS_SET_DIRECT_MAP
+ 	select ARCH_HAS_STRICT_KERNEL_RWX
++	select ARCH_OPTIONAL_KERNEL_RWX if X86_TINY_GC
+ 	select ARCH_HAS_STRICT_MODULE_RWX

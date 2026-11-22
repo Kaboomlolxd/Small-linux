@@ -44,12 +44,21 @@ def account(build):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("before", type=Path, help="baseline Kbuild object directory")
-    p.add_argument("after", type=Path, help="candidate Kbuild object directory")
+    p.add_argument("builds", type=Path, nargs="+",
+                   help="one build to list its areas, or baseline and candidate to compare")
     a = p.parse_args()
-    before, after = account(a.before), account(a.after)
-    print("category\tarea\tbefore_bytes\tafter_bytes\tsaved_bytes")
-    for category, old, new in zip(("file", "memory only"), before, after):
-        for name in dict.fromkeys([*old, *new]):
-            b, n = old.get(name, 0), new.get(name, 0)
-            print(category, name, b, n, b-n, sep="\t")
+    if len(a.builds) == 1:
+        disk, memory = account(a.builds[0])
+        print("category\tarea\tbytes")
+        for category, values in (("file", disk), ("memory only", memory)):
+            for name, size in values.items():
+                print(category, name, size, sep="\t")
+    elif len(a.builds) == 2:
+        before, after = map(account, a.builds)
+        print("category\tarea\tbefore_bytes\tafter_bytes\tsaved_bytes")
+        for category, old, new in zip(("file", "memory only"), before, after):
+            for name in dict.fromkeys([*old, *new]):
+                b, n = old.get(name, 0), new.get(name, 0)
+                print(category, name, b, n, b-n, sep="\t")
+    else:
+        p.error("provide one build for a breakdown, or two builds for a comparison")

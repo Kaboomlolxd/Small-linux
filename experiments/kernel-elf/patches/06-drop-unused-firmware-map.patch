@@ -1,0 +1,82 @@
+--- a/arch/x86/kernel/e820.c
++++ b/arch/x86/kernel/e820.c
+@@ -60,13 +60,17 @@
+ #ifdef CONFIG_KEXEC
+ static struct e820_table e820_table_kexec_init		__initdata;
+ #endif
++#if defined(CONFIG_FIRMWARE_MEMMAP) || defined(CONFIG_KVM)
+ static struct e820_table e820_table_firmware_init	__initdata;
++#endif
+ 
+ struct e820_table *e820_table __refdata			= &e820_table_init;
+ #ifdef CONFIG_KEXEC
+ struct e820_table *e820_table_kexec __refdata		= &e820_table_kexec_init;
+ #endif
++#if defined(CONFIG_FIRMWARE_MEMMAP) || defined(CONFIG_KVM)
+ struct e820_table *e820_table_firmware __refdata	= &e820_table_firmware_init;
++#endif
+ 
+ /* For PCI or other memory-mapped resources */
+ unsigned long pci_mem_start = 0xaeedbabe;
+@@ -95,11 +99,13 @@
+ 	return false;
+ }
+ 
++#if defined(CONFIG_FIRMWARE_MEMMAP) || defined(CONFIG_KVM)
+ bool e820__mapped_raw_any(u64 start, u64 end, enum e820_type type)
+ {
+ 	return _e820__mapped_any(e820_table_firmware, start, end, type);
+ }
+ EXPORT_SYMBOL_GPL(e820__mapped_raw_any);
++#endif
+ 
+ bool e820__mapped_any(u64 start, u64 end, enum e820_type type)
+ {
+@@ -719,10 +725,12 @@
+ 	e820_table_kexec = n;
+ #endif
+ 
++#if defined(CONFIG_FIRMWARE_MEMMAP) || defined(CONFIG_KVM)
+ 	size = offsetof(struct e820_table, entries) + sizeof(struct e820_entry)*e820_table_firmware->nr_entries;
+ 	n = kmemdup(e820_table_firmware, size, GFP_KERNEL);
+ 	BUG_ON(!n);
+ 	e820_table_firmware = n;
++#endif
+ }
+ 
+ /*
+@@ -747,7 +755,9 @@
+ #ifdef CONFIG_KEXEC
+ 	memcpy(e820_table_kexec, e820_table, sizeof(*e820_table_kexec));
+ #endif
++#if defined(CONFIG_FIRMWARE_MEMMAP) || defined(CONFIG_KVM)
+ 	memcpy(e820_table_firmware, e820_table, sizeof(*e820_table_firmware));
++#endif
+ 
+ 	early_memunmap(sdata, data_len);
+ 	pr_info("extended physical RAM map:\n");
+@@ -1211,12 +1221,14 @@
+ 		res++;
+ 	}
+ 
++#ifdef CONFIG_FIRMWARE_MEMMAP
+ 	/* Expose the bootloader-provided memory layout to the sysfs. */
+ 	for (i = 0; i < e820_table_firmware->nr_entries; i++) {
+ 		struct e820_entry *entry = e820_table_firmware->entries + i;
+ 
+ 		firmware_map_add_early(entry->addr, entry->addr + entry->size, e820_type_to_string(entry));
+ 	}
++#endif
+ }
+ 
+ /*
+@@ -1328,7 +1340,9 @@
+ #ifdef CONFIG_KEXEC
+ 	memcpy(e820_table_kexec, e820_table, sizeof(*e820_table_kexec));
+ #endif
++#if defined(CONFIG_FIRMWARE_MEMMAP) || defined(CONFIG_KVM)
+ 	memcpy(e820_table_firmware, e820_table, sizeof(*e820_table_firmware));
++#endif
+ 
+ 	pr_info("BIOS-provided physical RAM map:\n");
+ 	e820__print_table(who);

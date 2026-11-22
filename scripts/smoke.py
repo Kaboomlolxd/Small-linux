@@ -12,8 +12,8 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT = re.compile(rb"(?:^|\n)(?:/ )?# $")
 
-def run(image, ram, timeout, log):
-    cmd = ["qemu-system-i386", "-machine", "pc,accel=tcg", "-cpu", "pentium3",
+def run(image, ram, timeout, log, cpu):
+    cmd = ["qemu-system-i386", "-machine", "pc,accel=tcg", "-cpu", cpu,
            "-m", f"{ram}M", "-nodefaults", "-nic", "none", "-display", "none",
            "-monitor", "none", "-serial", "stdio", "-no-reboot",
            "-kernel", str(image / "bzImage")]
@@ -79,7 +79,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", nargs="?", type=Path, default=ROOT / "images/release")
     parser.add_argument("--ram", type=int, default=32, help="guest RAM, whole MiB")
+    parser.add_argument("--cpu", default="pentium3", help="QEMU CPU model (default: pentium3)")
     parser.add_argument("--timeout", type=float, default=15, help="seconds per prompt")
     parser.add_argument("--log", type=Path, help="write serial transcript")
     args = parser.parse_args()
-    sys.exit(run(args.image, args.ram, args.timeout, args.log))
+    sys.exit(run(args.image, args.ram, args.timeout, args.log, args.cpu))

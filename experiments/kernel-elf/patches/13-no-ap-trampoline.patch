@@ -1,0 +1,61 @@
+--- a/arch/x86/realmode/init.c
++++ b/arch/x86/realmode/init.c
+@@ -45,6 +45,10 @@
+ 
+ void __init reserve_real_mode(void)
+ {
++#ifdef CONFIG_X86_TINY_GC
++	/* Keep BIOS/EBDA memory unavailable without reserving an AP trampoline. */
++	memblock_reserve(0, SZ_1M);
++#else
+ 	phys_addr_t mem;
+ 	size_t size = real_mode_size_needed();
+ 
+@@ -65,8 +69,10 @@
+ 	 * setup_arch().
+ 	 */
+ 	memblock_reserve(0, SZ_1M);
++#endif
+ }
+ 
++#ifndef CONFIG_X86_TINY_GC
+ static void __init sme_sev_setup_real_mode(struct trampoline_header *th)
+ {
+ #ifdef CONFIG_AMD_MEM_ENCRYPT
+@@ -208,6 +214,7 @@
+ 	setup_real_mode();
+ 	set_real_mode_permissions();
+ }
++#endif /* !CONFIG_X86_TINY_GC */
+ 
+ static int __init do_init_real_mode(void)
+ {
+--- a/arch/x86/kernel/x86_init.c
++++ b/arch/x86/kernel/x86_init.c
+@@ -149,7 +149,11 @@
+ 	.save_sched_clock_state		= tsc_save_sched_clock_state,
+ 	.restore_sched_clock_state	= tsc_restore_sched_clock_state,
+ 	.realmode_reserve		= reserve_real_mode,
++#ifdef CONFIG_X86_TINY_GC
++	.realmode_init			= x86_init_noop,
++#else
+ 	.realmode_init			= init_real_mode,
++#endif
+ 	.hyper.pin_vcpu			= x86_op_int_noop,
+ 
+ 	.guest = {
+--- a/arch/x86/realmode/Makefile
++++ b/arch/x86/realmode/Makefile
+@@ -14,9 +14,12 @@
+ subdir- := rm
+ 
+ obj-y += init.o
++
++ifneq ($(CONFIG_X86_TINY_GC),y)
+ obj-y += rmpiggy.o
+ 
+ $(obj)/rmpiggy.o: $(obj)/rm/realmode.bin
+ 
+ $(obj)/rm/realmode.bin: FORCE
+ 	$(Q)$(MAKE) $(build)=$(obj)/rm $@
++endif

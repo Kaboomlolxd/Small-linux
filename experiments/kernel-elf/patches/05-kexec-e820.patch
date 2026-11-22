@@ -1,0 +1,125 @@
+--- a/arch/x86/kernel/e820.c
++++ b/arch/x86/kernel/e820.c
+@@ -57,11 +57,15 @@
+  * specific memory layout data during early bootup.
+  */
+ static struct e820_table e820_table_init		__initdata;
++#ifdef CONFIG_KEXEC
+ static struct e820_table e820_table_kexec_init		__initdata;
++#endif
+ static struct e820_table e820_table_firmware_init	__initdata;
+ 
+ struct e820_table *e820_table __refdata			= &e820_table_init;
++#ifdef CONFIG_KEXEC
+ struct e820_table *e820_table_kexec __refdata		= &e820_table_kexec_init;
++#endif
+ struct e820_table *e820_table_firmware __refdata	= &e820_table_firmware_init;
+ 
+ /* For PCI or other memory-mapped resources */
+@@ -532,10 +536,12 @@
+ 	return __e820__range_update(e820_table, start, size, old_type, new_type);
+ }
+ 
++#ifdef CONFIG_KEXEC
+ static u64 __init e820__range_update_kexec(u64 start, u64 size, enum e820_type old_type, enum e820_type  new_type)
+ {
+ 	return __e820__range_update(e820_table_kexec, start, size, old_type, new_type);
+ }
++#endif
+ 
+ /* Remove a range of memory from the E820 table: */
+ u64 __init e820__range_remove(u64 start, u64 size, enum e820_type old_type, bool check_type)
+@@ -608,10 +614,12 @@
+ 	e820__print_table("modified");
+ }
+ 
++#ifdef CONFIG_KEXEC
+ static void __init e820__update_table_kexec(void)
+ {
+ 	e820__update_table(e820_table_kexec);
+ }
++#endif
+ 
+ #define MAX_GAP_END 0x100000000ull
+ 
+@@ -704,10 +712,12 @@
+ 	BUG_ON(!n);
+ 	e820_table = n;
+ 
++#ifdef CONFIG_KEXEC
+ 	size = offsetof(struct e820_table, entries) + sizeof(struct e820_entry)*e820_table_kexec->nr_entries;
+ 	n = kmemdup(e820_table_kexec, size, GFP_KERNEL);
+ 	BUG_ON(!n);
+ 	e820_table_kexec = n;
++#endif
+ 
+ 	size = offsetof(struct e820_table, entries) + sizeof(struct e820_entry)*e820_table_firmware->nr_entries;
+ 	n = kmemdup(e820_table_firmware, size, GFP_KERNEL);
+@@ -734,7 +744,9 @@
+ 	__append_e820_table(extmap, entries);
+ 	e820__update_table(e820_table);
+ 
++#ifdef CONFIG_KEXEC
+ 	memcpy(e820_table_kexec, e820_table, sizeof(*e820_table_kexec));
++#endif
+ 	memcpy(e820_table_firmware, e820_table, sizeof(*e820_table_firmware));
+ 
+ 	early_memunmap(sdata, data_len);
+@@ -805,9 +817,11 @@
+ 
+ 	addr = memblock_phys_alloc(size, align);
+ 	if (addr) {
++#ifdef CONFIG_KEXEC
+ 		e820__range_update_kexec(addr, size, E820_TYPE_RAM, E820_TYPE_RESERVED);
+ 		pr_info("update e820_table_kexec for e820__memblock_alloc_reserved()\n");
+ 		e820__update_table_kexec();
++#endif
+ 	}
+ 
+ 	return addr;
+@@ -1019,12 +1033,14 @@
+ 		 * SETUP_EFI, SETUP_IMA and SETUP_RNG_SEED are supplied by
+ 		 * kexec and do not need to be reserved.
+ 		 */
++#ifdef CONFIG_KEXEC
+ 		if (data->type != SETUP_EFI &&
+ 		    data->type != SETUP_IMA &&
+ 		    data->type != SETUP_RNG_SEED)
+ 			e820__range_update_kexec(pa_data,
+ 						 sizeof(*data) + data->len,
+ 						 E820_TYPE_RAM, E820_TYPE_RESERVED_KERN);
++#endif
+ 
+ 		if (data->type == SETUP_INDIRECT) {
+ 			len += data->len;
+@@ -1040,8 +1056,10 @@
+ 			if (indirect->type != SETUP_INDIRECT) {
+ 				e820__range_update(indirect->addr, indirect->len,
+ 						   E820_TYPE_RAM, E820_TYPE_RESERVED_KERN);
++#ifdef CONFIG_KEXEC
+ 				e820__range_update_kexec(indirect->addr, indirect->len,
+ 							 E820_TYPE_RAM, E820_TYPE_RESERVED_KERN);
++#endif
+ 			}
+ 		}
+ 
+@@ -1050,7 +1068,9 @@
+ 	}
+ 
+ 	e820__update_table(e820_table);
++#ifdef CONFIG_KEXEC
+ 	e820__update_table(e820_table_kexec);
++#endif
+ 
+ 	pr_info("extended physical RAM map:\n");
+ 	e820__print_table("reserve setup_data");
+@@ -1305,7 +1325,9 @@
+ 
+ 	who = x86_init.resources.memory_setup();
+ 
++#ifdef CONFIG_KEXEC
+ 	memcpy(e820_table_kexec, e820_table, sizeof(*e820_table_kexec));
++#endif
+ 	memcpy(e820_table_firmware, e820_table, sizeof(*e820_table_firmware));
+ 
+ 	pr_info("BIOS-provided physical RAM map:\n");
