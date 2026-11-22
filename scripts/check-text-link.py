@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 
 
-def inspect(build, require_cut):
+def inspect(build, require_cut, require_no_ramfs_throttle, require_no_mitigations):
     elf = (build / 'vmlinux').read_bytes()
     if elf[:6] != b'\x7fELF\x01\x01':
         raise ValueError('expected little-endian ELF32')
@@ -31,11 +31,18 @@ def inspect(build, require_cut):
             raise ValueError('unexpected decoder dependency or empty exception table')
         if {'apply_alternatives', 'fixup_exception', 'serial8250_config_port'} - symbols:
             raise ValueError('expected alternatives, fixups and UART to remain')
+    if require_no_ramfs_throttle and 'balance_dirty_pages_ratelimited_flags' in symbols:
+        raise ValueError('the RAM-only profile retained dirty-page throttling')
+    if require_no_mitigations and 'cpu_select_mitigations' in symbols:
+        raise ValueError('the fixed 486 profile retained modern mitigation selection')
 
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('build', type=Path)
     p.add_argument('--require-cut', action='store_true')
+    p.add_argument('--require-no-ramfs-throttle', action='store_true')
+    p.add_argument('--require-no-mitigations', action='store_true')
     a = p.parse_args()
-    inspect(a.build, a.require_cut)
+    inspect(a.build, a.require_cut, a.require_no_ramfs_throttle,
+            a.require_no_mitigations)

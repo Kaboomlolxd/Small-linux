@@ -1,0 +1,12 @@
+--- a/mm/page-writeback.c
++++ b/mm/page-writeback.c
+@@ -1902,6 +1902,9 @@
+ int balance_dirty_pages_ratelimited_flags(struct address_space *mapping,
+ 					unsigned int flags)
+ {
++	if (IS_ENABLED(CONFIG_X86_TINY_TEXT))
++		return 0;
++
+ 	struct inode *inode = mapping->host;
+ 	struct backing_dev_info *bdi = inode_to_bdi(inode);
+ 	struct bdi_writeback *wb = NULL;

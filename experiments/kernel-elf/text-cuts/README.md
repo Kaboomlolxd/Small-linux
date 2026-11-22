@@ -1,45 +1,64 @@
-# Where the next 12 KiB came from
+# Where the next 16 KiB came from
 
-The [complete boot image](../elf-486-x87/bzImage) went from **393,728 to 381,440 bytes**. Linux's main executable section, `.text`, shrank by **12,976 bytes**. All four images below contain exactly the same BusyBox 1.38.0 filesystem and use the same XZ recipe, GCC, Linux 6.1.192 release, and 19-syscall ABI. Each new row adds one patch to the preceding row. No compressor tuning is included in the savings.
+The current smallest complete image is [elf-486-nomitigate/bzImage](../elf-486-nomitigate/bzImage): **377,344 bytes (368.5 KiB)**. The preceding image was 393,728 bytes. The new image passes the exact serial demo at 3 MiB QEMU RAM; the sweep fails at 1–2 MiB and passes at 3–6 MiB.
 
-| Build | Linked `.text` | Raw ELF | XZ stream | Complete bzImage | Bytes saved in bzImage this step |
+| Build / added change | Linked `.text` | Raw ELF | XZ stream | Complete bzImage | Boot-image reduction this step |
 |---|---:|---:|---:|---:|---:|
-| [Starting image](../elf-486-noearlycon/sizes.json) | 470,936 | 815,323 | 357,136 | 393,728 | — |
-| [Remove the decoder callers](decoder/sizes.json) | 466,408 | 806,939 | 353,196 | 389,632 | 4,096 |
-| [Configure the known COM1 UART directly](uart/sizes.json) | 463,560 | 806,939 | 352,136 | 385,536 | 4,096 |
-| [Keep the 486 floating-point paths](../elf-486-x87/sizes.json) | **457,960** | **793,747** | **346,936** | **381,440** | **4,096** |
+| [Start: no early console](../elf-486-noearlycon/sizes.json) | 470,936 | 815,323 | 357,136 | 393,728 | — |
+| [Decoder users removed](decoder/sizes.json) | 466,408 | 806,939 | 353,196 | 389,632 | 4,096 |
+| [Known COM1 config](uart/sizes.json) | 463,560 | 806,939 | 352,136 | 385,536 | 4,096 |
+| [486 x87 path](../elf-486-x87/sizes.json) | 457,960 | 793,747 | 346,936 | 381,440 | 4,096 |
+| [No RAM-only write throttling](../elf-486-ramfs/sizes.json) | 455,192 | 793,747 | 345,556 | 381,440 | 0 |
+| [No modern mitigation selection](../elf-486-nomitigate/sizes.json) | **454,856** | **789,756** | **343,680** | **377,344** | **4,096** |
 
-The final ELF contains one 112,640-byte cpio. It has no separate compressed size. Kbuild adds a four-byte length trailer to the XZ stream, giving a 346,940-byte member inside the bzImage. The final payload is **372.5 KiB**, still **23,040 bytes above 350 KiB**. Alignment matters: in the COM1 build the ELF stayed exactly the same length even though `.text` shrank by 2,848 bytes. The [section breakdown](../elf-486-x87/sections.tsv) and [selected symbol sizes](symbols.tsv) separate linked code, boot-only code, data and gaps. Symbol sizes aren't additive estimates of compressed bytes.
+The cpio is 112,640 bytes embedded exactly once in each raw ELF. The final XZ member, including Kbuild's four-byte size trailer, is 343,684 bytes. The complete payload remains **18,944 bytes above 358,400**. QEMU RAM is a separate measurement from file size.
 
-## What changed in the kernel
+The last RAM-throttling row is worth distinguishing from a smaller image: it removes the 1,946-byte `balance_dirty_pages_ratelimited_flags` body and related threshold helpers. Linked `.text` falls by **2,768 bytes** and XZ by **1,380 bytes**, but ELF padding absorbs the file reduction; raw ELF and bzImage remain the same size. Dirty-page marking, page writeback state, and VM reclamation are left in place. The ramfs guest has no block-backed filesystem, and the workload has no persistent writes.
 
-1. **Instruction decoding: 4,528 bytes of `.text` saved.** The linked starting image called `insn_decode` from three places. For pathname reads we selected Linux's existing byte-at-a-time path and removed the now-unused word-load fault handler. For a fatal kernel general-protection fault we skipped the address hint used for diagnostics. For CPU alternatives we retained instruction replacement and branch relocation, leaving single-byte NOP padding in place. The kernel still applies CPU alternatives and handles exceptions. The linker's garbage collection then dropped the decoder and its opcode tables. The starting exception table had 254 entries, three of type `EX_TYPE_ZEROPAD`; the decoder build has 251, none of that type. The [link check](../../../scripts/check-text-link.py) rejects any residual entry needing the removed handler. The tradeoff is potentially slower pathname scanning and NOP execution, and less information about a fatal kernel fault. No performance benchmark was run.
-2. **Serial probing: another 2,848 bytes of `.text` saved.** QEMU's PC model supplies an ISA 16550A at I/O port `0x3f8`, IRQ 4. The driver checks that location, reserves the port, and uses the upstream 16550A FIFO parameters instead of probing for variants and discovering the IRQ. `serial8250_config_port` went from 2,190 to 135 bytes. The ordinary 8250 interrupt, transmit, receive and TTY paths remain in use. This profile is only for that COM1 configuration.
-3. **Floating point: another 5,600 bytes of `.text` saved.** QEMU's 486 CPU model reports an x87 FPU and no FXSR, SSE, SSE2 or XSAVE. For this profile, eight constant feature checks for later floating-point hardware resolve to false at compile time. This lets the compiler drop branches for extended register state while keeping legacy x87 save and restore. For example, `copy_fpstate_to_sigframe` went from 490 to 244 bytes; the boot-only `fpu__init_system_xstate` went from 1,455 bytes to one. Use the documented CPU model without added features. The kernel is not a general x86 hardware target.
+The mitigation-selection row removes its call and its 2,573-byte initializer from `.init.text`; the final `.init.text` falls from 51,244 to 47,738 bytes compared with the x87 profile. `.text` falls another 336 bytes, with some other init metadata also removed. This is limited to the software-emulated `-cpu 486`: QEMU reports x87 but not FXSR, SSE, XSAVE, or recent speculative-execution features. The profile skips modern mitigation selection during boot. It retains strict kernel RWX. This is a specialized offline guest image, not a general x86 security recommendation.
 
-The [source patches](../patches/) are 16–18. The [resolved configuration](../elf-486-x87/kernel.config) confirms that strict kernel RWX remains enabled in the starting image and all three new profiles. The hardware and ABI restrictions from the earlier 486 work still apply.
+The final XZ search also found a lossless recipe 40 bytes smaller than the prior 486 recipe. It is pinned in [xz-486-nomitigate.args](../xz-486-nomitigate.args); the 100 search trials and winning stream are archived at [xz-search-486-nomitigate](../xz-search-486-nomitigate/). That stream-only gain does not change the rounded bzImage length.
 
-## Verification
+## Earlier cuts carried forward
 
-Each candidate booted a new QEMU guest at both 3 and 4 MiB with only its bzImage. The shell created `/demo.txt`, the shipped `cat` and `wc` ran in a pipe and printed exactly `6`, and `cat` read back `hello`. See the [final 3 MiB transcript](../elf-486-x87/serial-3MiB.txt) and [RAM sweep](../elf-486-x87/ram.tsv): 1 and 2 MiB timed out before the prompt; 3 through 6 MiB passed. This establishes a whole-MiB minimum for this workload.
+The instruction decoder was reachable from three places: word-at-a-time pathname loads, fatal kernel GP address diagnostics, and NOP optimization following CPU alternatives. The profile uses the existing byte-at-a-time pathname path, omits the diagnostic address hint, and leaves correct single-byte NOPs in place. CPU alternative patching and relocation remain. Link checks verify there are no `EX_TYPE_ZEROPAD` entries and no decoder symbols.
 
-A separate 8 MiB diagnostic boot supplied a temporary test executable via an extra host-built initramfs. It checked x87 state inheritance across fork and independent parent/child register values across pipe-synchronized context switches. The shell also wrote and read a 195-byte filename. Both checks passed on the shipped kernel. The diagnostic archive is used only by this test; it is absent from the release and RAM measurements. The test does not establish full signal or hardware compatibility.
+The serial driver configures the sole QEMU PC UART at I/O port `0x3f8`, IRQ 4, as a 16550A and skips variant and IRQ probing. Normal serial console, receive, transmit, TTY and line discipline remain active.
 
-## Rebuild and check
+The x87 cut compiles out branches for FXSR and vector/extended state absent from QEMU's 486 model. Legacy x87 save and restore remain. A separate 8 MiB test injects a temporary test executable and checks that distinct x87 values survive fork and pipe-synchronized task switches; it also exercises a 195-byte filename. The test passed, and its temporary initramfs is not included in any image-size measurement.
 
-Run from the repository root in Linux or WSL with the [documented build dependencies](../../../README.md#build-from-source). Rebuild into a separate directory to preserve the reference image:
+## Profile files and verification
 
-```sh
-bash scripts/build-stream-cut.sh elf-486-x87 dist/rebuilt-x87
-cmp dist/rebuilt-x87/bzImage experiments/kernel-elf/elf-486-x87/bzImage
-python3 scripts/smoke.py dist/rebuilt-x87 --ram 3 --cpu 486
-python3 scripts/ram-sweep.py dist/rebuilt-x87 --max 6 --jobs 2 --timeout 12 --cpu 486
-(cd experiments/kernel-elf/elf-486-x87 && sha256sum -c SHA256SUMS)
-bash scripts/check-486-x87.sh dist/rebuilt-x87  # optional; also needs GNU cpio
-```
+The final [profile](../elf-486-nomitigate/) includes the raw kernel ELF, standalone XZ, resolved config, section accounting, exact size JSON, RAM sweep, SHA-256 list, and 3/4 MiB serial transcripts. [Validation notes](../elf-486-nomitigate/validation.txt) record exact hashes and inputs.
 
-Two builds from fresh kernel source extractions produced identical bzImages, raw ELFs, XZ streams, resolved configs and size reports. The bzImage SHA-256 is `f96e738eb10e825c52866e5407403c8404857ae5d443e5f73d26d1b6933db67d`. To reproduce the intermediate rows, use `elf-486-decoder` or `elf-486-com1` in the same build command. The [main README](../../../README.md#boot-it) has the one-command interactive boot.
+Rebuild from fresh pinned Linux source and compare the boot file:
 
-## Next places to measure
+~~~sh
+bash scripts/build-stream-cut.sh elf-486-nomitigate dist/rebuilt-nomitigate
+cmp dist/rebuilt-nomitigate/bzImage experiments/kernel-elf/elf-486-nomitigate/bzImage
+python3 scripts/smoke.py dist/rebuilt-nomitigate --ram 3 --cpu 486
+python3 scripts/ram-sweep.py dist/rebuilt-nomitigate --max 6 --jobs 2 --timeout 12 --cpu 486
+bash scripts/check-486-x87.sh dist/rebuilt-nomitigate  # optional diagnostic
+(cd experiments/kernel-elf/elf-486-nomitigate && sha256sum -c SHA256SUMS)
+~~~
 
-The general decoder is already gone. For another code cut, inspect the 1,946-byte `balance_dirty_pages_ratelimited_flags` and its callers: a ramfs-only guest has no backing device to flush. First establish which writeback and memory-pressure paths are still needed. The 1,598-byte `n_tty_receive_buf_standard` is another candidate, but it processes real interactive input; any simplification should be checked with erase, newline, and sustained serial input. The 4,478-byte `copy_process` and 3,448-byte `load_elf_binary` are larger individual functions, but both are exercised by the pipeline. These are investigation targets, not projected savings.
+Two fresh source builds produced the same raw ELF, XZ stream, sizes, resolved config, and bzImage SHA-256: `8e7037872a8f1d8a99a4188f700070b0598a7f86f81e4fc5a7b270d4a0de0f2f`. The guest remains a fixed single-vCPU QEMU 486 image with a 19-syscall allowlist.
+
+## Next candidates from the remaining linked code
+
+- `n_tty_receive_buf_standard` is **1,598 bytes** (`0x63e`) and is part of every normal serial input path. Its body handles signal/flagged input, literal-next, input translation, special-character lookup, echo flushing, and driver flushes. A serial-specific minimal line discipline could omit several paths, but merely trimming this function cannot save enough to materially close the 18,944-byte gap. Keep canonical newline handling, visible echo, backspace, and long input working in any trial.
+- `copy_process` is **4,478 bytes** (`0x117e`) and is exercised by the real shell pipeline. It copies task state, credentials, namespaces, signal state, memory mappings, and file descriptors. Dropping fork is incompatible with an ordinary shell pipe; a compact purpose-built shell might change the call pattern, but would be a different userspace design and still needs process creation for a real pipe.
+- `load_elf_binary` is **3,448 bytes** (`0xd78`) and starts the static BusyBox executable and its `cat`/`wc` applets. Removing ELF loading would mean replacing the shipped userspace format or implementing the shell and commands in the kernel, which changes the project goal.
+- The next visible VM functions include `mas_spanning_rebalance` (**1,626 bytes**), `handle_mm_fault` (**1,796 bytes**), and `shrink_node` (**1,893 bytes**). They are reached through executable mappings, fork, allocation, or reclaim. Disabling reclaim may be possible for a tightly bounded RAM-only demo, but it must be tested under the 3 MiB minimum and with shell pipelines; cutting generic mapping machinery risks breaking both ELF loading and `copy_process`.
+
+These are linked function sizes from the final `vmlinux` generated by the pinned build, measured with `nm -S --size-sort`; they are uncompressed function bytes, not projected bzImage savings. Compiler inlining, XZ's repeated-code matches, linker gaps, and the bzImage's 4 KiB size rounding all change the final result. The build now saves the sorted function-size inventory as `function-sizes.tsv` beside the section accounting, so the exact candidate list is retained with the measured image.
+
+### Recommended order for another experiment
+
+1. Prototype a narrowly scoped serial TTY input specialization behind an explicit tiny-profile option. Preserve the existing receive room, canonical line buffering, echo, erase, signal, and flush behavior first; then remove only demonstrably unused input transformations and exceptional flags. Compare the linked `.text`, XZ stream, and complete bzImage, and run the scripted demo plus long-line and backspace checks. This is the most plausible next kernel-only cut, but the current function-size ceiling is small.
+2. If the target is still the 350 KiB stretch goal, inspect the kernel's mandatory fork/exec and VM paths together rather than deleting one function at a time. The current estimates show those individual functions are only a few KiB before compression; a larger saving likely requires a deliberately smaller userspace ABI or a custom serial-shell design.
+3. Keep `copy_process` and `load_elf_binary` as audit targets, not direct deletion candidates: both are on the required cat-to-wc pipeline path. Map call sites and quantify dependent code before changing them.
+
+The lower-risk cuts already tried also show why symbol size is not image savings: removing 2,768 linked `.text` bytes from RAM-only dirty-page throttling saved no bytes from the complete bzImage because ELF layout gaps absorbed it. Each new cut should therefore be kept only when the rebuilt image measurement improves and the clean-boot test still passes.
+
+The strongest remaining possibility for another broad reduction is to specialize terminal input to this serial shell while retaining usable interactive behavior. The kernel still has no drop-in switch that removes canonical TTY support entirely and meets the interactive-shell requirement.

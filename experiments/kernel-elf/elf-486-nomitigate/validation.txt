@@ -1,0 +1,41 @@
+Verified QEMU 486 text and init-code cuts
+
+Build command
+  bash scripts/build-stream-cut.sh elf-486-nomitigate
+
+Pinned inputs are Linux 6.1.192, BusyBox 1.38.0, the unchanged 112,640-byte cpio,
+and the x86-filtered XZ recipe in xz-486.args. The upstream archive and cpio
+hashes are checked by the build script.
+
+Exact measured files
+  Raw kernel ELF: 789,756 bytes (cpio included once)
+  Standalone XZ stream: 343,680 bytes
+  Kbuild XZ member: 343,684 bytes (four-byte size trailer included)
+  Complete guest boot payload: 377,344 bytes
+  XZ member occurs exactly once in bzImage.
+  bzImage SHA-256:
+    8e7037872a8f1d8a99a4188f700070b0598a7f86f81e4fc5a7b270d4a0de0f2f
+  Raw ELF SHA-256:
+    5f426ff0b91d9ef38826e74b3ec395e892c12d2715a1f322c70d7f3ec3db2e14
+
+The 350 KiB stretch threshold is 358,400 bytes. This complete image is 18,944
+bytes over it. The XZ stream alone is 14,720 bytes below that threshold; it is
+already embedded in bzImage and isn't a separate guest file.
+
+Every retained build row is boot-tested with a fresh QEMU pc/TCG guest, CPU 486,
+serial console, no disk and no NIC. The final row passed at 3 and 4 MiB. The
+stored sweep reports 1 and 2 MiB failing before a shell prompt and 3 through
+6 MiB passing. `scripts/check-486-x87.sh` adds a temporary test-only initramfs
+and separately passed an x87 fork/context-switch check and a 195-byte pathname.
+That test archive is not part of the boot payload.
+
+The removed mitigation selection is specific to the emulated 486 target: QEMU's
+486 model exposes legacy x87, but not FXSR, SSE, XSAVE or the more recent CPU
+features to which the modern speculative-execution mitigations apply. The
+workbench is offline and single-vCPU. Do not use this change to infer that
+mitigations are generally unnecessary for other x86 CPUs, hypervisors or threat
+models. Strict kernel RWX remains enabled.
+
+Measured profile, section accounting, XZ trial archive, console logs and SHA256SUMS
+are included next to this file. Final image SHA-256 was identical after rebuilding
+from a fresh extraction of the pinned Linux archive.

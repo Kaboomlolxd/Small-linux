@@ -19,6 +19,8 @@ case "$mode" in
     elf-486-decoder) elf_stage=4; tiny486=1; text_stage=1 ;;
     elf-486-com1) elf_stage=4; tiny486=1; text_stage=2 ;;
     elf-486-x87) elf_stage=4; tiny486=1; text_stage=3 ;;
+    elf-486-ramfs) elf_stage=4; tiny486=1; text_stage=4 ;;
+    elf-486-nomitigate) elf_stage=4; tiny486=1; text_stage=5 ;;
     *) echo "Unknown experiment: $mode" >&2; exit 2 ;;
 esac
 [[ $mode == elf-486-norwx || $mode == elf-486-min ]] && no_strict_rwx=1
@@ -26,6 +28,7 @@ esac
 if ((tiny486)); then
     xz_recipe="$repo/experiments/kernel-elf/xz-486.args"
     ((!noearlycon)) || xz_recipe="$repo/experiments/kernel-elf/xz-486-noearlycon.args"
+    [[ $mode != elf-486-nomitigate ]] || xz_recipe="$repo/experiments/kernel-elf/xz-486-nomitigate.args"
     export TINY_XZ_ARGS="$(cat "$xz_recipe")"
 else
     export TINY_XZ_ARGS='--check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0'
@@ -105,7 +108,7 @@ if ((tiny486)); then
     if ((no_strict_rwx)); then
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/14-optional-rwx-for-tiny-profile.patch")
     fi
-    text_patches=(16-reduce-decoder-callers 17-qemu-com1 18-qemu-x87)
+    text_patches=(16-reduce-decoder-callers 17-qemu-com1 18-qemu-x87 19-no-ramfs-dirty-throttle 21-omit-modern-mitigation-init-486)
     for name in "${text_patches[@]:0:text_stage}"; do
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/$name.patch")
     done
@@ -168,9 +171,16 @@ mkdir -p "$out"
 python3 "$repo/scripts/measure-stream.py" "$t/kernel" "$t/ordinary.elf" > "$out/sizes.json"
 if ((tiny486)); then
     if ((text_stage)); then
-        python3 "$repo/scripts/check-text-link.py" "$t/kernel" --require-cut
+        text_check=(--require-cut)
+        ((text_stage < 4)) || text_check+=(--require-no-ramfs-throttle)
+        if ((text_stage >= 5)); then
+            text_check+=(--require-no-mitigations)
+        fi
+        python3 "$repo/scripts/check-text-link.py" "$t/kernel" "${text_check[@]}"
     fi
     python3 "$repo/scripts/account-kernel-elf.py" "$t/kernel" > "$out/sections.tsv"
+    "${CROSS_COMPILE}nm" -S "$t/kernel/vmlinux" | \
+        python3 "$repo/scripts/list-text-symbols.py" > "$out/function-sizes.tsv"
 fi
 cp "$t/kernel/arch/x86/boot/bzImage" "$out/bzImage"
 if ((tiny486)); then
@@ -198,7 +208,7 @@ if ((tiny486)); then
         python3 "$repo/scripts/smoke.py" "$out" --ram 3 --cpu 486 --log "$out/serial-3MiB.txt"
     fi
     (cd "$out"; files=(bzImage kernel.elf kernel.elf.xz kernel.config \
-        kernel-486.fragment sections.tsv sizes.json syscall-keep.txt \
+        kernel-486.fragment sections.tsv function-sizes.tsv sizes.json syscall-keep.txt \
         xz-486.args serial.txt); [[ ! -f serial-3MiB.txt ]] || files+=(serial-3MiB.txt); \
         [[ ! -f ram.tsv ]] || files+=(ram.tsv); \
         [[ ! -f validation.txt ]] || files+=(validation.txt); \

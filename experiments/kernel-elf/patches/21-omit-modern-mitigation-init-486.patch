@@ -1,0 +1,30 @@
+--- a/arch/x86/kernel/cpu/common.c
++++ b/arch/x86/kernel/cpu/common.c
+@@ -2551,7 +2551,8 @@
+ 		print_cpu_info(&boot_cpu_data);
+ 	}
+ 
+-	cpu_select_mitigations();
++	if (!IS_ENABLED(CONFIG_X86_TINY_TEXT))
++		cpu_select_mitigations();
+ 
+ 	arch_smt_update();
+ 
+--- a/arch/x86/kernel/cpu/bugs.c
++++ b/arch/x86/kernel/cpu/bugs.c
+@@ -146,6 +146,7 @@
+ DEFINE_STATIC_KEY_FALSE(mmio_stale_data_clear);
+ EXPORT_SYMBOL_GPL(mmio_stale_data_clear);
+ 
++#ifndef CONFIG_X86_TINY_TEXT
+ void __init cpu_select_mitigations(void)
+ {
+ 	/*
+@@ -197,6 +198,7 @@
+ 	tsa_select_mitigation();
+ 	vmscape_select_mitigation();
+ }
++#endif /* !CONFIG_X86_TINY_TEXT */
+ 
+ /*
+  * NOTE: This function is *only* called for SVM, since Intel uses
