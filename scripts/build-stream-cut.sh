@@ -16,6 +16,7 @@ static_exec_only=0
 no_elfcore=0
 no_setup_video=0
 no_setup_edd=0
+tiny_userspace=0
 case "$mode" in
     release-tuned|perf-t1|perf-tuned|perf-cut|both-cut) ;;
     elf-gc) elf_stage=1 ;;
@@ -36,6 +37,7 @@ case "$mode" in
     elf-486-static-nocore) elf_stage=4; tiny486=1; text_stage=5; static_elf_only=1; no_elfcore=1 ;;
     elf-486-serialsetup) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1 ;;
     elf-486-serialsetup-noedd) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1 ;;
+    elf-486-tinyuserspace) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; tiny_userspace=1 ;;
     *) echo "Unknown experiment: $mode" >&2; exit 2 ;;
 esac
 [[ $mode == elf-486-norwx || $mode == elf-486-min ]] && no_strict_rwx=1
@@ -86,7 +88,7 @@ fi
 export ARCH=i386 CROSS_COMPILE="$cache/tool/bin/i686-linux-" LOCALVERSION=
 export SOURCE_DATE_EPOCH=1704067200 KBUILD_BUILD_USER=tiny KBUILD_BUILD_HOST=serial
 export KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP="Mon Jan  1 00:00:00 UTC 2024"
-if [[ $mode == both-cut ]] || ((elf_stage)); then
+if [[ $mode == both-cut ]] || { ((elf_stage)) && ((!tiny_userspace)); }; then
     check 945376c3f1bc3c754bb7081310a06d68528abe87d03bb258b00dabbfdf4c67bd "$release_work/busybox.elf"
     "${CROSS_COMPILE}objcopy" --strip-section-headers "$release_work/busybox.elf" "$t/busybox.elf"
     python3 "$repo/scripts/measure-stream.py" --compare-userspace "$release_work/busybox.elf" "$t/busybox.elf"
@@ -94,8 +96,18 @@ if [[ $mode == both-cut ]] || ((elf_stage)); then
     cc -O2 "$t/src/usr/gen_init_cpio.c" -o "$t/gen_init_cpio"
     (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" "$repo/config/rootfs.list" > kernel/rootfs.cpio)
 fi
+if ((tiny_userspace)); then
+    mkdir -p "$t/root/bin"
+    TINY_CACHE="$cache" bash "$repo/experiments/minimal-userspace/build.sh" "$t/root"
+    touch -d "@$SOURCE_DATE_EPOCH" "$t/root/bin/tinybox"
+    cc -O2 "$t/src/usr/gen_init_cpio.c" -o "$t/gen_init_cpio"
+    (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" \
+        "$repo/experiments/minimal-userspace/rootfs.list" > kernel/rootfs.cpio)
+fi
 if ((elf_stage)); then
-    check f5167af670d3fecb0703524e97aa9b5a283c754b12856f78f012d867c054857e "$t/kernel/rootfs.cpio"
+    if ((!tiny_userspace)); then
+        check f5167af670d3fecb0703524e97aa9b5a283c754b12856f78f012d867c054857e "$t/kernel/rootfs.cpio"
+    fi
     patches=(01-link-gc 02-share-hash-rounds 03-fold-known-answers 04-index-decoder-tables)
     for name in "${patches[@]:0:elf_stage}"; do
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/$name.patch")
@@ -242,6 +254,10 @@ if ((tiny486)); then
     cp "$t/kernel/kernel-486.fragment" "$out/kernel-486.fragment"
     cp "$xz_recipe" "$out/xz-486.args"
     cp "$syscall_allow" "$out/syscall-keep.txt"
+    if ((tiny_userspace)); then
+        cp "$t/root/bin/tinybox" "$out/tinybox.elf"
+        cp "$t/kernel/rootfs.cpio" "$out/rootfs.cpio"
+    fi
 fi
 if [[ $mode == both-cut ]] || ((elf_stage)); then
     # Strip Kbuild's four-byte length trailer to export an ordinary standalone XZ file.
@@ -263,6 +279,7 @@ if ((tiny486)); then
     (cd "$out"; files=(bzImage kernel.elf kernel.elf.xz kernel.config \
         kernel-486.fragment sections.tsv function-sizes.tsv sizes.json syscall-keep.txt \
         xz-486.args serial.txt); [[ ! -f serial-3MiB.txt ]] || files+=(serial-3MiB.txt); \
+        if [[ -f tinybox.elf ]]; then files+=(tinybox.elf rootfs.cpio); fi; \
         [[ ! -f ram.tsv ]] || files+=(ram.tsv); \
         [[ ! -f validation.txt ]] || files+=(validation.txt); \
         sha256sum "${files[@]}" > SHA256SUMS)

@@ -1,6 +1,6 @@
 # Where the next 20 KiB came from
 
-The current smallest complete image is [elf-486-serialsetup/bzImage](../elf-486-serialsetup/bzImage): **373,248 bytes (364.5 KiB)**. It passes the exact serial demo at 3 MiB QEMU RAM; the sweep fails at 1–2 MiB and passes at 3–6 MiB. It is still **14,848 bytes above** the 350 KiB stretch goal.
+The kernel-only cuts in this report produce the [BusyBox serial profile](../elf-486-serialsetup/bzImage) at **373,248 bytes (364.5 KiB)**. It passes the exact serial demo at 3 MiB QEMU RAM; its sweep fails at 1–2 MiB and passes at 3–6 MiB. Replacing the embedded userspace later produced the smaller [336,384-byte image](../elf-486-tinyuserspace/bzImage), which crosses the 350 KiB stretch goal; that tradeoff is measured in the final section below.
 
 | Build / added change | Linked `.text` | Raw ELF | XZ stream | Complete bzImage | Boot-image reduction this step |
 |---|---:|---:|---:|---:|---:|
@@ -64,9 +64,19 @@ The lower-risk cuts already tried also show why symbol size is not image savings
 
 The strongest remaining possibility for another broad reduction is to specialize terminal input to this serial shell while retaining usable interactive behavior. The kernel still has no drop-in switch that removes canonical TTY support entirely and meets the interactive-shell requirement.
 
+## Large remaining cut: replace the embedded userspace
+
+The main opportunity after the last kernel cuts was not another safe deletion from `.text`, but the static BusyBox ELF embedded in the image. Replacing it with the compact shell and multicall `cat`/`wc` reduced the cpio from **113,152 to 34,816 bytes**. The kernel ELF is now **702,492 bytes**, containing that smaller cpio once; its linked kernel `.text` and configuration are unchanged from the BusyBox serial profile. The XZ stream fell from 342,376 to 306,416 bytes, and the complete image fell by **36,864 bytes**, to **336,384 bytes (328.5 KiB)**. That crosses the 358,400-byte stretch goal by 22,016 bytes.
+
+The alternate userspace is an actual interactive command interpreter. It implements `echo`, `exit`, simple arguments, `>` redirection, and a one-stage pipe, then runs `/bin/cat` and `/bin/wc` as separate external programs. The exact demo passed from fresh boots at both 3 and 4 MiB. Its whole-MiB sweep failed to reach a prompt at 1 and 2 MiB and passed from 3 through 6 MiB; see [ram.tsv](../elf-486-tinyuserspace/ram.tsv). Its restricted shell grammar and the full BusyBox alternative are described in [the userspace report](../../minimal-userspace/README.md).
+
+This comparison makes the trade clear: the 336,384-byte image meets the headline size only with a much smaller command set and shell language. The original pinned BusyBox hush build remains available at 373,248 bytes for a broader usable shell. The [tiny-userspace profile](../elf-486-tinyuserspace/) includes the raw command ELF, cpio, kernel ELF, XZ stream, measurements, configs, checksums and clean-boot transcripts. Rebuild it with `bash scripts/build-stream-cut.sh elf-486-tinyuserspace`.
+
+One attempted kernel cut was to disable `CONFIG_PRINTK`. The pinned serial profile already had that symbol off, so [the candidate](../elf-486-noprintk/sizes.json) was byte-for-byte identical to the 373,248-byte BusyBox image; it did not provide a saving. The linked random generator's BLAKE2s/ChaCha routines were also left intact because they serve the kernel entropy subsystem, rather than representing unused crypto objects.
+
 ## Follow-up cuts measured after this profile
 
-Several kernel candidates were tested against the same pinned inputs. The cuts through static `ET_EXEC` loading passed the scripted pipeline at 3 and 4 MiB but did not cross a bzImage boundary. Dropping unused BIOS video setup did cross the next boundary, so **373,248 bytes is now the smallest complete image**.
+Several kernel candidates were tested against the same pinned BusyBox inputs. The cuts through static `ET_EXEC` loading passed the scripted pipeline at 3 and 4 MiB but did not cross a bzImage boundary. Dropping unused BIOS video setup crossed the next boundary and brought the BusyBox image to **373,248 bytes**, the best kernel-only profile before replacing the userspace.
 
 | Candidate | Raw ELF | XZ stream | Complete bzImage | Measured result |
 |---|---:|---:|---:|---|

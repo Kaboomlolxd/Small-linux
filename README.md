@@ -1,8 +1,10 @@
 # Tiny Serial Linux
 
-**A 364.5 KiB Linux system with a shell, files, and pipes.** The smallest verified complete boot image is [373,248 bytes](experiments/kernel-elf/elf-486-serialsetup/bzImage). It runs the demo with **3 MiB** of QEMU guest RAM. The image is **14,848 bytes above** the 350 KiB (358,400-byte) stretch target.
+**A 328.5 KiB Linux system with an interactive shell, files, and pipes.** The smallest verified image is [336,384 bytes](experiments/kernel-elf/elf-486-tinyuserspace/bzImage), runs the exact demo at **3 MiB** of QEMU guest RAM, and is **22,016 bytes below** the 350 KiB (358,400-byte) stretch target. It uses a compact, limited shell and multicall `cat`/`wc` built from [small C sources](experiments/minimal-userspace/README.md).
 
-The [kernel cut report](experiments/kernel-elf/text-cuts/README.md) records reductions to both the kernel ELF and x86 setup code. The latest raw kernel ELF is 780,316 bytes, including one 112,640-byte initramfs. It compresses to a 342,376-byte XZ stream inside the 373,248-byte boot image. See the [measured profile](experiments/kernel-elf/elf-486-serialsetup/) for the image, configuration, checksums and clean-boot transcripts.
+The full static BusyBox profile remains available at [373,248 bytes](experiments/kernel-elf/elf-486-serialsetup/bzImage), also passing at 3 MiB. The smaller userspace saves **36,864 bytes** from the complete image while leaving kernel `.text` and its configuration unchanged. Compare both profiles and their feature tradeoffs in the [userspace cut report](experiments/minimal-userspace/README.md).
+
+The [kernel cut report](experiments/kernel-elf/text-cuts/README.md) records reductions to kernel `.text` and x86 setup code. In the BusyBox profile the raw kernel ELF is 780,316 bytes, including one 113,152-byte initramfs, and compresses to a 342,376-byte XZ stream inside its 373,248-byte image. The tiny userspace profile's raw ELF is 702,492 bytes with a 34,816-byte cpio and a 306,416-byte XZ stream. Each [measured profile](experiments/kernel-elf/) includes its image, configuration, checksums and clean-boot transcripts.
 
 Further cuts reduced the ELF loader, dropped unused BIOS video setup, and saved another **4,096 bytes** from the complete image. The report lists all trial measurements, including cuts that did not reduce the boot payload.
 
@@ -12,25 +14,25 @@ The [subsequent perf and XZ experiment](experiments/stream-cut/README.md) reache
 
 The [earlier kernel ELF cuts](experiments/kernel-elf/README.md) reached 393,728 bytes before the latest changes to the decoder, serial driver, floating-point paths, RAM-only write throttling and CPU mitigation initialization.
 
-## Boot it
+## Boot the 350 KiB profile
 
 From the project root in a Linux or WSL terminal with `qemu-system-i386` installed, run:
 
 ```sh
-qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 3M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-486-serialsetup/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
+qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 3M -nodefaults -nic none -display none -monitor none -serial stdio -no-reboot -kernel experiments/kernel-elf/elf-486-tinyuserspace/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
 ```
 
-The BusyBox prompt appears on the terminal. Type the two commands after the prompt:
+The compact shell prompt appears on the terminal. Type the two commands after the prompt:
 
 ```console
-/ # echo hello > /demo.txt
-/ # cat /demo.txt | wc -c
+# echo hello > /demo.txt
+# cat /demo.txt | wc -c
 6
 ```
 
-Press **Ctrl+A, then X** to quit QEMU. The next boot starts with a fresh root filesystem. The command uses TCG software emulation, one guest serial port, no virtual disks and no Ethernet. QEMU's terminal escape works through a host monitor multiplexed onto stdio.
+Press **Ctrl+C** to quit QEMU. The next boot starts with a fresh root filesystem. The command uses TCG software emulation, one guest serial port, no virtual disks and no Ethernet.
 
-Linux starts `/bin/sh` as PID 1. In the release this is BusyBox **hush**. Its `echo` builtin writes five letters and a newline through shell redirection into the writable ramfs. For the next command the shell creates a pipe and runs the shipped `/bin/cat` and `/bin/wc` as external commands. Both names link to the same static multicall ELF. BusyBox's standalone-shell, nofork and prefer-applets options are off. There is no preset demo file or startup script that prints the answer. See the [rootfs manifest](config/rootfs.list) and [recorded serial session](experiments/kernel-elf/elf-486-serialsetup/serial-3MiB.txt).
+Linux starts `/bin/sh` as PID 1. The compact shell implements the interactive command loop, `echo`, output redirection, and one real pipe. It launches the shipped `/bin/cat` and `/bin/wc` as separate processes; both names link to one static multicall ELF. This is a deliberately limited shell: it supports simple whitespace-separated commands, one pipe, and `>` redirection, without quoting, expansion, scripting, or a general utility set. There is no preset demo file or startup script that prints the answer. The normal BusyBox profile remains available in the [serial-only kernel build](experiments/kernel-elf/elf-486-serialsetup/); type the same demo there for a broader hush shell. See the [small rootfs manifest](experiments/minimal-userspace/rootfs.list) and [recorded serial session](experiments/kernel-elf/elf-486-tinyuserspace/serial-3MiB.txt).
 
 ## Original releases: size results
 

@@ -1,10 +1,10 @@
 # Cutting the kernel ELF
 
-This report continues the measured Linux 6.1.192 / BusyBox 1.38.0 serial workbench. The original working build and prior kernel cuts are preserved. Every retained profile is built from pinned inputs; the newest profile boots a fresh QEMU i386 486 guest into a BusyBox shell and passes the file-and-pipe demo.
+This report continues the measured Linux 6.1.192 / BusyBox 1.38.0 serial workbench. The original working build and prior kernel cuts are preserved. Every retained profile is built from pinned inputs. The smallest profile uses an alternate compact userspace; the standard serial profile still boots into BusyBox hush.
 
 ## Smallest verified profile
 
-The latest [486 kernel and setup cuts](text-cuts/README.md) reach **373,248 bytes** (364.5 KiB), with **454,856 bytes of linked kernel `.text`**. [Boot the image](elf-486-serialsetup/bzImage) or use the [one-command instructions](../../README.md#boot-it). The remainder of this report documents its predecessors.
+The smallest [verified image](elf-486-tinyuserspace/bzImage) is **336,384 bytes** (328.5 KiB) and passes the demo at 3 MiB. Its kernel uses the same **454,856 bytes of linked `.text`** as the [BusyBox hush image](elf-486-serialsetup/bzImage), which is **373,248 bytes** (364.5 KiB). The userspace change is measured in the [tiny shell report](../minimal-userspace/README.md), and the [kernel cut report](text-cuts/README.md) records both the `.text` findings and the userspace comparison. See the [one-command boot instructions](../../README.md#boot-the-350-kib-profile).
 
 ## Previous 486 profile
 

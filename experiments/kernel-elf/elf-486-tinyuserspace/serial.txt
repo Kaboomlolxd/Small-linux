@@ -1,0 +1,6 @@
+# echo hello > /demo.txt
+# cat /demo.txt | wc -c
+6
+# cat /demo.txt
+hello
+# 
