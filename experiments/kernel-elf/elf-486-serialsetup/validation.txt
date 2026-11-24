@@ -1,0 +1,30 @@
+Verified serial-only QEMU 486 profile
+
+Build command
+  bash scripts/build-stream-cut.sh elf-486-serialsetup
+
+Pinned inputs
+  Linux 6.1.192, BusyBox 1.38.0, the release's 112,640-byte cpio,
+  QEMU pc/TCG, fixed 486 CPU model, one vCPU, serial console, no disk or NIC.
+  The profile keeps strict kernel RWX and the 19-syscall allowlist.
+
+Exact measured files
+  Raw kernel ELF: 780,316 bytes (cpio included once)
+  Standalone XZ stream: 342,376 bytes
+  Kbuild XZ member: 342,380 bytes (four-byte length trailer included)
+  Complete guest boot payload: 373,248 bytes
+  Stretch threshold: 358,400 bytes; remaining gap: 14,848 bytes
+  bzImage SHA-256:
+    96d6f5f511dc49892b7b8365532c20aed793f6f3b6ec002e6d1661b418a2932c
+  Raw ELF SHA-256:
+    4c910e8cf2acb5cfee604af5b9ead7465e3285abf8f75b3d3f4d6fe783d8b092
+
+The kernel profile restricts ELF loading to static ET_EXEC programs and omits
+crypto boot self-tests. The x86 setup stub omits BIOS video-mode setup and its
+VGA/VESA/BIOS video drivers. This is for serial-only QEMU boot; it does not
+provide dynamic executable support or BIOS VGA mode initialization.
+
+The required demo passed from clean boots at 3 and 4 MiB. The whole-MiB sweep
+failed before a prompt at 1 and 2 MiB and passed at 3 through 6 MiB. The
+supplemental 8 MiB test passed fork/x87 task-switch preservation and a 195-byte
+pathname. The temporary test archive was not included in this image.

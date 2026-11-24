@@ -1,0 +1,20 @@
+--- a/lib/crypto/Makefile
++++ b/lib/crypto/Makefile
+@@ -50,2 +50,3 @@
+ ifneq ($(CONFIG_CRYPTO_MANAGER_DISABLE_TESTS),y)
++ifneq ($(CONFIG_X86_TINY_TEXT),y)
+ libblake2s-y					+= blake2s-selftest.o
+@@ -54,1 +55,2 @@
+ endif
++endif
+--- a/lib/crypto/blake2s.c
++++ b/lib/crypto/blake2s.c
+@@ -61,6 +61,7 @@ static int __init blake2s_mod_init(void)
+ {
+ 	if (!IS_ENABLED(CONFIG_CRYPTO_MANAGER_DISABLE_TESTS) &&
+-	    WARN_ON(!blake2s_selftest()))
++	    !IS_ENABLED(CONFIG_X86_TINY_TEXT) &&
++	    WARN_ON(!blake2s_selftest()))
+ 		return -ENODEV;
+ 	return 0;
+ }

@@ -5,7 +5,8 @@ from pathlib import Path
 import struct
 
 
-def inspect(build, require_cut, require_no_ramfs_throttle, require_no_mitigations):
+def inspect(build, require_cut, require_no_ramfs_throttle, require_no_mitigations,
+            require_no_crypto_selftests):
     elf = (build / 'vmlinux').read_bytes()
     if elf[:6] != b'\x7fELF\x01\x01':
         raise ValueError('expected little-endian ELF32')
@@ -35,6 +36,8 @@ def inspect(build, require_cut, require_no_ramfs_throttle, require_no_mitigation
         raise ValueError('the RAM-only profile retained dirty-page throttling')
     if require_no_mitigations and 'cpu_select_mitigations' in symbols:
         raise ValueError('the fixed 486 profile retained modern mitigation selection')
+    if require_no_crypto_selftests and any('blake2s_test' in symbol for symbol in symbols):
+        raise ValueError('the tiny profile retained BLAKE2s self-test code')
 
 
 if __name__ == '__main__':
@@ -43,6 +46,7 @@ if __name__ == '__main__':
     p.add_argument('--require-cut', action='store_true')
     p.add_argument('--require-no-ramfs-throttle', action='store_true')
     p.add_argument('--require-no-mitigations', action='store_true')
+    p.add_argument('--require-no-crypto-selftests', action='store_true')
     a = p.parse_args()
     inspect(a.build, a.require_cut, a.require_no_ramfs_throttle,
-            a.require_no_mitigations)
+            a.require_no_mitigations, a.require_no_crypto_selftests)

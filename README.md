@@ -1,8 +1,10 @@
 # Tiny Serial Linux
 
-**A 368.5 KiB Linux system with a shell, files, and pipes.** The smallest verified complete boot image is [377,344 bytes](experiments/kernel-elf/elf-486-nomitigate/bzImage). It runs the demo with **3 MiB** of QEMU guest RAM. The image is **18,944 bytes above** the 350 KiB (358,400-byte) stretch target.
+**A 364.5 KiB Linux system with a shell, files, and pipes.** The smallest verified complete boot image is [373,248 bytes](experiments/kernel-elf/elf-486-serialsetup/bzImage). It runs the demo with **3 MiB** of QEMU guest RAM. The image is **14,848 bytes above** the 350 KiB (358,400-byte) stretch target.
 
-The latest [kernel text and init-code cuts](experiments/kernel-elf/text-cuts/README.md) removed **16,080 bytes of executable code** and **16,384 bytes from the boot image** versus the previous 486 build. The raw kernel ELF is 789,756 bytes, including one 112,640-byte initramfs. They compress together to a 343,680-byte XZ stream. See the [measured profile](experiments/kernel-elf/elf-486-nomitigate/) for the image, configuration, checksums and clean-boot transcripts.
+The [kernel cut report](experiments/kernel-elf/text-cuts/README.md) records reductions to both the kernel ELF and x86 setup code. The latest raw kernel ELF is 780,316 bytes, including one 112,640-byte initramfs. It compresses to a 342,376-byte XZ stream inside the 373,248-byte boot image. See the [measured profile](experiments/kernel-elf/elf-486-serialsetup/) for the image, configuration, checksums and clean-boot transcripts.
+
+Further cuts reduced the ELF loader, dropped unused BIOS video setup, and saved another **4,096 bytes** from the complete image. The report lists all trial measurements, including cuts that did not reduce the boot payload.
 
 The [boot image size audit](docs/size-audit.md) breaks down the tagged release and ranks the next experiments. It also includes a verified **586,240-byte** comparison image using the same kernel and userspace with different XZ framing.
 
@@ -15,7 +17,7 @@ The [earlier kernel ELF cuts](experiments/kernel-elf/README.md) reached 393,728 
 From the project root in a Linux or WSL terminal with `qemu-system-i386` installed, run:
 
 ```sh
-qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 3M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-486-nomitigate/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
+qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 3M -nodefaults -nic none -display none -monitor none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-486-serialsetup/bzImage -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
 ```
 
 The BusyBox prompt appears on the terminal. Type the two commands after the prompt:
@@ -28,7 +30,7 @@ The BusyBox prompt appears on the terminal. Type the two commands after the prom
 
 Press **Ctrl+A, then X** to quit QEMU. The next boot starts with a fresh root filesystem. The command uses TCG software emulation, one guest serial port, no virtual disks and no Ethernet. QEMU's terminal escape works through a host monitor multiplexed onto stdio.
 
-Linux starts `/bin/sh` as PID 1. In the release this is BusyBox **hush**. Its `echo` builtin writes five letters and a newline through shell redirection into the writable ramfs. For the next command the shell creates a pipe and runs the shipped `/bin/cat` and `/bin/wc` as external commands. Both names link to the same static multicall ELF. BusyBox's standalone-shell, nofork and prefer-applets options are off. There is no preset demo file or startup script that prints the answer. See the [rootfs manifest](config/rootfs.list) and [recorded serial session](experiments/kernel-elf/elf-486-nomitigate/serial-3MiB.txt).
+Linux starts `/bin/sh` as PID 1. In the release this is BusyBox **hush**. Its `echo` builtin writes five letters and a newline through shell redirection into the writable ramfs. For the next command the shell creates a pipe and runs the shipped `/bin/cat` and `/bin/wc` as external commands. Both names link to the same static multicall ELF. BusyBox's standalone-shell, nofork and prefer-applets options are off. There is no preset demo file or startup script that prints the answer. See the [rootfs manifest](config/rootfs.list) and [recorded serial session](experiments/kernel-elf/elf-486-serialsetup/serial-3MiB.txt).
 
 ## Original releases: size results
 

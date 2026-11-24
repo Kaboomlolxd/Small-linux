@@ -9,6 +9,13 @@ tiny486=0
 no_strict_rwx=0
 text_stage=0
 noearlycon=0
+no_dynamic_sigframe=0
+no_debug_kernel=0
+static_elf_only=0
+static_exec_only=0
+no_elfcore=0
+no_setup_video=0
+no_setup_edd=0
 case "$mode" in
     release-tuned|perf-t1|perf-tuned|perf-cut|both-cut) ;;
     elf-gc) elf_stage=1 ;;
@@ -21,6 +28,14 @@ case "$mode" in
     elf-486-x87) elf_stage=4; tiny486=1; text_stage=3 ;;
     elf-486-ramfs) elf_stage=4; tiny486=1; text_stage=4 ;;
     elf-486-nomitigate) elf_stage=4; tiny486=1; text_stage=5 ;;
+    elf-486-nocryptotests) elf_stage=4; tiny486=1; text_stage=6 ;;
+    elf-486-nosigframe) elf_stage=4; tiny486=1; text_stage=6; no_dynamic_sigframe=1 ;;
+    elf-486-nodebugkernel) elf_stage=4; tiny486=1; text_stage=5; no_debug_kernel=1 ;;
+    elf-486-staticelf) elf_stage=4; tiny486=1; text_stage=5; static_elf_only=1 ;;
+    elf-486-staticexec) elf_stage=4; tiny486=1; text_stage=5; static_elf_only=1; static_exec_only=1 ;;
+    elf-486-static-nocore) elf_stage=4; tiny486=1; text_stage=5; static_elf_only=1; no_elfcore=1 ;;
+    elf-486-serialsetup) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1 ;;
+    elf-486-serialsetup-noedd) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1 ;;
     *) echo "Unknown experiment: $mode" >&2; exit 2 ;;
 esac
 [[ $mode == elf-486-norwx || $mode == elf-486-min ]] && no_strict_rwx=1
@@ -28,7 +43,9 @@ esac
 if ((tiny486)); then
     xz_recipe="$repo/experiments/kernel-elf/xz-486.args"
     ((!noearlycon)) || xz_recipe="$repo/experiments/kernel-elf/xz-486-noearlycon.args"
-    [[ $mode != elf-486-nomitigate ]] || xz_recipe="$repo/experiments/kernel-elf/xz-486-nomitigate.args"
+    if ((text_stage >= 5)); then
+        xz_recipe="$repo/experiments/kernel-elf/xz-486-nomitigate.args"
+    fi
     export TINY_XZ_ARGS="$(cat "$xz_recipe")"
 else
     export TINY_XZ_ARGS='--check=crc32 --x86 --lzma2=preset=9e,dict=2MiB,lc=4,pb=0'
@@ -96,7 +113,7 @@ if ((tiny486)); then
                 11-disable-amd-invd-erratum-on-qemu 13-no-ap-trampoline; do
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/$name.patch")
     done
-    if [[ $mode == elf-486-nocore ]]; then
+    if [[ $mode == elf-486-nocore ]] || ((no_elfcore)); then
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/09-omit-elf-core-dump-support.patch")
     fi
     if [[ $mode == elf-486-noalign ]]; then
@@ -108,10 +125,31 @@ if ((tiny486)); then
     if ((no_strict_rwx)); then
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/14-optional-rwx-for-tiny-profile.patch")
     fi
-    text_patches=(16-reduce-decoder-callers 17-qemu-com1 18-qemu-x87 19-no-ramfs-dirty-throttle 21-omit-modern-mitigation-init-486)
+    text_patches=(16-reduce-decoder-callers 17-qemu-com1 18-qemu-x87 19-no-ramfs-dirty-throttle 21-omit-modern-mitigation-init-486 22-skip-crypto-selftests-486)
     for name in "${text_patches[@]:0:text_stage}"; do
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/$name.patch")
     done
+    if ((no_dynamic_sigframe)); then
+        python3 "$repo/scripts/specialize-486-sigframe.py" "$t/src/arch/x86/Kconfig"
+    fi
+    if ((static_elf_only)); then
+        if ((static_exec_only)); then
+            python3 "$repo/scripts/specialize-486-static-elf.py" "$t/src/fs/binfmt_elf.c" --et-exec-only
+        else
+            python3 "$repo/scripts/specialize-486-static-elf.py" "$t/src/fs/binfmt_elf.c"
+        fi
+        if "${CROSS_COMPILE}readelf" -l "$release_work/busybox.elf" | grep -q INTERP; then
+            echo 'tiny static-ELF profile requires a static userspace executable' >&2
+            exit 1
+        fi
+    fi
+    if ((no_setup_video)); then
+        if ((no_setup_edd)); then
+            python3 "$repo/scripts/specialize-486-no-video-setup.py" "$t/src" --no-edd
+        else
+            python3 "$repo/scripts/specialize-486-no-video-setup.py" "$t/src"
+        fi
+    fi
     cp "$repo/config/kernel-486.fragment" "$t/kernel/kernel-486.fragment"
     if ((text_stage)); then
         cat "$repo/config/kernel-486-text.fragment" >> "$t/kernel/kernel-486.fragment"
@@ -130,6 +168,12 @@ if ((tiny486)); then
     fi
     if ((noearlycon)); then
         "$t/src/scripts/config" --file "$t/kernel/.config" -d SERIAL_EARLYCON
+    fi
+    if ((no_dynamic_sigframe)); then
+        "$t/src/scripts/config" --file "$t/kernel/.config" -d DYNAMIC_SIGFRAME
+    fi
+    if ((no_debug_kernel)); then
+        "$t/src/scripts/config" --file "$t/kernel/.config" -d DEBUG_KERNEL
     fi
 fi
 if [[ $mode == perf-t1 ]]; then
@@ -158,6 +202,12 @@ if ((tiny486)); then
     grep -Fxq 'CONFIG_INIT_STACK_NONE=y' "$t/kernel/.config"
     ((no_strict_rwx)) && grep -Fxq '# CONFIG_STRICT_KERNEL_RWX is not set' "$t/kernel/.config"
     ((!noearlycon)) || ! grep -Fxq 'CONFIG_SERIAL_EARLYCON=y' "$t/kernel/.config"
+    if ((no_dynamic_sigframe)); then
+        ! grep -Fxq 'CONFIG_DYNAMIC_SIGFRAME=y' "$t/kernel/.config"
+    fi
+    if ((no_debug_kernel)); then
+        ! grep -Fxq 'CONFIG_DEBUG_KERNEL=y' "$t/kernel/.config"
+    fi
     grep -Fxq 'CONFIG_X86_TINY_GC=y' "$t/kernel/.config"
     grep -Fxq 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' "$t/kernel/.config"
 fi
@@ -175,6 +225,9 @@ if ((tiny486)); then
         ((text_stage < 4)) || text_check+=(--require-no-ramfs-throttle)
         if ((text_stage >= 5)); then
             text_check+=(--require-no-mitigations)
+        fi
+        if ((text_stage >= 6)); then
+            text_check+=(--require-no-crypto-selftests)
         fi
         python3 "$repo/scripts/check-text-link.py" "$t/kernel" "${text_check[@]}"
     fi

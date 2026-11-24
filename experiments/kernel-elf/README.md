@@ -4,7 +4,7 @@ This report continues the measured Linux 6.1.192 / BusyBox 1.38.0 serial workben
 
 ## Smallest verified profile
 
-The latest [486 text and init-code cuts](text-cuts/README.md) reach **377,344 bytes** (368.5 KiB), with **454,856 bytes of linked `.text`**. [Boot the image](elf-486-nomitigate/bzImage) or use the [one-command instructions](../../README.md#boot-it). The remainder of this report documents its predecessor.
+The latest [486 kernel and setup cuts](text-cuts/README.md) reach **373,248 bytes** (364.5 KiB), with **454,856 bytes of linked kernel `.text`**. [Boot the image](elf-486-serialsetup/bzImage) or use the [one-command instructions](../../README.md#boot-it). The remainder of this report documents its predecessors.
 
 ## Previous 486 profile
 
