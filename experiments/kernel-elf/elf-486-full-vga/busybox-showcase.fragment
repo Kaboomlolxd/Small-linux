@@ -1,0 +1,3 @@
+# The showcase downloads multi-packet files through the reduced i386 syscall set.
+# Keep wget's stream reads blocking instead of using its timeout/poll mode.
+# CONFIG_FEATURE_WGET_TIMEOUT is not set

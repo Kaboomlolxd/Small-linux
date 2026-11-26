@@ -1,0 +1,5 @@
+# Allow a small static i386 process to program QEMU's standard VGA adapter.
+CONFIG_X86_IOPL_IOPERM=y
+CONFIG_DEVMEM=y
+# The isolated QEMU guest maps only VGA memory at 0xA0000 from /dev/mem.
+# CONFIG_STRICT_DEVMEM is not set

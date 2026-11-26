@@ -4,3 +4,4 @@ bzImage binary
 *.xz binary
 *.elf binary
 *.tar binary
+*.mp4 binary

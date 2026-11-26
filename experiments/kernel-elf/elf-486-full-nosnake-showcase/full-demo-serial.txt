@@ -1,0 +1,315 @@
+Tiny Linux workbench ready
+
+
+BusyBox v1.38.0 (2024-01-01 00:00:00 UTC) built-in shell (ash)
+
+# echo hello > /demo.txt
+# cat /demo.txt | wc -c
+6
+# cat /demo.txt
+hello
+# ifconfig eth0 up
+# udhcpc -n -q -T 2 -t 3 -i eth0 -s /etc/udhcpc.script
+udhcpc: started, v1.38.0
+udhcpc: broadcasting discover
+udhcpc: broadcasting select for 10.0.2.15, server 10.0.2.2
+udhcpc: lease of 10.0.2.15 obtained from 10.0.2.2, lease time 86400
+# ifconfig eth0
+eth0      Link encap:Ethernet  HWaddr 52:54:00:12:34:56  
+          inet addr:10.0.2.15  Bcast:10.0.2.255  Mask:255.255.255.0
+          UP BROADCAST RUNNING MULTICAST  MTU:1500  Metric:1
+          RX packets:2 errors:0 dropped:0 overruns:0 frame:0
+          TX packets:2 errors:0 dropped:0 overruns:0 carrier:0
+          collisions:0 txqueuelen:1000 
+          RX bytes:1180 (1.1 KiB)  TX bytes:684 (684.0 B)
+          Interrupt:10 Base address:0xc000 
+
+# ip addr show
+1: lo: <LOOPBACK> mtu 65536 qdisc noop state DOWN qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UNKNOWN qlen 1000
+    link/ether 52:54:00:12:34:56 brd ff:ff:ff:ff:ff:ff
+    inet 10.0.2.15/24 brd 10.0.2.255 scope global eth0
+       valid_lft forever preferred_lft forever
+# mkdir -p /tmp/web
+# wget -q -O /tmp/web/report.txt http://10.0.2.2:37455/
+# cat /tmp/web/report.txt
+TINY LINUX HTTP REPORT
+status: online
+architecture: i386
+shell: BusyBox ash
+transport: plain HTTP over QEMU DHCP
+# grep '^status:' /tmp/web/report.txt
+status: online
+# wc -c < /tmp/web/report.txt
+113
+# echo POSIX ash, DHCP and HTTP are live
+POSIX ash, DHCP and HTTP are live
+# pwd
+/
+# ps
+    1 0          544 S    /bin/sh
+    2 0            0 SW   [kthreadd]
+    3 0            0 IW   [kworker/0:0-eve]
+    4 0            0 IW<  [kworker/0:0H]
+    5 0            0 IW   [kworker/u2:0-ev]
+    6 0            0 IW<  [mm_percpu_wq]
+    7 0            0 SW   [ksoftirqd/0]
+    8 0            0 IW<  [inet_frag_wq]
+    9 0            0 SW   [oom_reaper]
+   10 0            0 IW<  [writeback]
+   11 0            0 SW   [kswapd0]
+   12 0            0 IW   [kworker/0:1-eve]
+   13 0            0 IW   [kworker/u2:1-ev]
+   34 0          544 R    ps
+# free
+              total        used        free      shared  buff/cache   available
+Mem:          12964        1284       11112           0         568       10452
+Swap:             0           0           0
+# df / && echo DF_OK
+Filesystem           1024-blocks    Used Available Use% Mounted on
+rootfs                       0         0         0   0% /
+DF_OK
+# uname -s
+Linux
+# dmesg | head -n 1
+<5>Linux version 6.1.192 (tiny@serial) (i686-linux-gcc.br_real (Buildroot 2021.11-18033-g83947c7bb6) 14.3.0, GNU ld (GNU Binutils) 2.43.1) #1 Mon Jan  1 00:00:00 UTC 2024
+# cat /proc/mounts
+rootfs / rootfs rw 0 0
+proc /proc proc rw,relatime 0 0
+devpts /dev/pts devpts rw,relatime,mode=600,ptmxmode=000 0 0
+# /bin/kill -l
+ 1) HUP
+ 2) INT
+ 3) QUIT
+ 4) ILL
+ 5) TRAP
+ 6) ABRT
+ 7) BUS
+ 8) FPE
+ 9) KILL
+10) USR1
+11) SEGV
+12) USR2
+13) PIPE
+14) ALRM
+15) TERM
+16) STKFLT
+17) CHLD
+18) CONT
+19) STOP
+20) TSTP
+21) TTIN
+22) TTOU
+23) URG
+24) XCPU
+25) XFSZ
+26) VTALRM
+27) PROF
+28) WINCH
+29) POLL
+30) PWR
+31) SYS
+# sleep 0
+# mkdir /work
+# touch /work/empty
+# ln /work/empty /work/linked
+# chmod 600 /work/empty
+# mkdir /work/empty-dir
+# rmdir /work/empty-dir
+# echo tiny Linux > /work/note.txt
+# find /work -name note.txt
+/work/note.txt
+# cd /work && tar -cf /tmp/work.tar note.txt
+# tar -tf /tmp/work.tar
+note.txt
+# gzip /tmp/work.tar
+# gunzip /tmp/work.tar.gz
+# mkdir /tmp/unpacked
+# tar -xf /tmp/work.tar -C /tmp/unpacked
+# cat /tmp/unpacked/note.txt
+tiny Linux
+# cp /work/note.txt /work/copied.txt
+# mv /work/copied.txt /work/renamed.txt
+# ls -1 /work
+empty
+linked
+note.txt
+renamed.txt
+# grep Linux /work/renamed.txt
+tiny Linux
+# head -n 1 /work/renamed.txt
+tiny Linux
+# tail -n 1 /work/renamed.txt
+tiny Linux
+# sed 's/tiny/SMALL/' /work/renamed.txt
+SMALL Linux
+# cat /work/renamed.txt | wc -c
+11
+# echo /work/renamed.txt | xargs cat
+tiny Linux
+# ls -1 /bin
+busybox
+sh
+ash
+cat
+chmod
+cp
+df
+free
+grep
+head
+kill
+ln
+ls
+mkdir
+more
+mount
+mv
+poweroff
+ps
+reboot
+rm
+rmdir
+sed
+sleep
+stty
+tail
+touch
+umount
+uname
+wc
+xargs
+pwd
+udhcpc
+wget
+ifconfig
+route
+dmesg
+rx
+vi
+less
+ip
+top
+tar
+gzip
+gunzip
+find
+# ls -1 /bin
+busybox
+sh
+ash
+cat
+chmod
+cp
+df
+free
+grep
+head
+kill
+ln
+ls
+mkdir
+more
+mount
+mv
+poweroff
+ps
+reboot
+rm
+rmdir
+sed
+sleep
+stty
+tail
+touch
+umount
+uname
+wc
+xargs
+pwd
+udhcpc
+wget
+ifconfig
+route
+dmesg
+rx
+vi
+less
+ip
+top
+tar
+gzip
+gunzip
+find
+# ls -1 /bin
+busybox
+sh
+ash
+cat
+chmod
+cp
+df
+free
+grep
+head
+kill
+ln
+ls
+mkdir
+more
+mount
+mv
+poweroff
+ps
+reboot
+rm
+rmdir
+sed
+sleep
+stty
+tail
+touch
+umount
+uname
+wc
+xargs
+pwd
+udhcpc
+wget
+ifconfig
+route
+dmesg
+rx
+vi
+less
+ip
+top
+tar
+gzip
+gunzip
+find
+# top -b -n 1
+Mem: 1852K used, 11112K free, 0K shrd, 0K buff, 584K cached
+Load average: 0.00 0.00 0.00 1/14 72
+  PID  PPID USER     STAT   RSS %RSS COMMAND
+    1     0 0        S      400   3% /bin/sh
+   72     1 0        R      336   3% top -b -n 1
+    2     0 0        SW       0   0% [kthreadd]
+    4     2 0        IW<      0   0% [kworker/0:0H]
+    3     2 0        IW       0   0% [kworker/0:0-eve]
+    6     2 0        IW<      0   0% [mm_percpu_wq]
+    7     2 0        SW       0   0% [ksoftirqd/0]
+    8     2 0        IW<      0   0% [inet_frag_wq]
+    5     2 0        IW       0   0% [kworker/u2:0-ev]
+    9     2 0        SW       0   0% [oom_reaper]
+   11     2 0        SW       0   0% [kswapd0]
+   10     2 0        IW<      0   0% [writeback]
+   13     2 0        IW       0   0% [kworker/u2:1-ev]
+   12     2 0        IW       0   0% [kworker/0:1-eve]
+# rm -f /work/note.txt
+# rm -f /work/empty /work/linked
+# ls -1 /work
+renamed.txt
+# rm -rf /work
+# 

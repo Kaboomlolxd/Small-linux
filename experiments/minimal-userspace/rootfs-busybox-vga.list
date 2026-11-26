@@ -1,0 +1,2 @@
+nod /dev/mem 0600 0 0 c 1 1
+file /bin/vgaretro vgaretro.elf 0755 0 0

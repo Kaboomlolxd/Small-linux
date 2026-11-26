@@ -1,0 +1,5 @@
+
+PASS: XMODEM uploaded 13036 bytes from upload-probe.elf; guest executed /tmp/upload-probe
+/tmp/upload-probe
+[serial-upload] received static ELF executed successfully
+#

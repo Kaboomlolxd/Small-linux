@@ -1,0 +1,8 @@
+slink /bin/vi busybox 0777 0 0
+slink /bin/less busybox 0777 0 0
+slink /bin/ip busybox 0777 0 0
+slink /bin/top busybox 0777 0 0
+slink /bin/tar busybox 0777 0 0
+slink /bin/gzip busybox 0777 0 0
+slink /bin/gunzip busybox 0777 0 0
+slink /bin/find busybox 0777 0 0

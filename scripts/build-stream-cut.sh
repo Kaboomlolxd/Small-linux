@@ -17,6 +17,13 @@ no_elfcore=0
 no_setup_video=0
 no_setup_edd=0
 tiny_userspace=0
+bb_demo=0
+ash_demo=0
+net_demo=0
+no_snake=0
+full_demo=0
+showcase_demo=0
+vga_demo=0
 case "$mode" in
     release-tuned|perf-t1|perf-tuned|perf-cut|both-cut) ;;
     elf-gc) elf_stage=1 ;;
@@ -38,8 +45,15 @@ case "$mode" in
     elf-486-serialsetup) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1 ;;
     elf-486-serialsetup-noedd) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1 ;;
     elf-486-tinyuserspace) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; tiny_userspace=1 ;;
+    elf-486-bbdemo) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1 ;;
+    elf-486-ashdemo|elf-486-netdemo|elf-486-netdemo-nosnake|elf-486-full|elf-486-full-nosnake|elf-486-full-nosnake-showcase|elf-486-full-vga) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1; ash_demo=1
+        if [[ $mode != elf-486-ashdemo ]]; then net_demo=1; fi
+        [[ $mode != elf-486-netdemo-nosnake && $mode != elf-486-full-nosnake && $mode != elf-486-full-nosnake-showcase && $mode != elf-486-full-vga ]] || no_snake=1
+        [[ $mode != elf-486-full && $mode != elf-486-full-nosnake && $mode != elf-486-full-nosnake-showcase && $mode != elf-486-full-vga ]] || full_demo=1
+        [[ $mode != elf-486-full-nosnake-showcase ]] || showcase_demo=1 ;;
     *) echo "Unknown experiment: $mode" >&2; exit 2 ;;
 esac
+[[ $mode != elf-486-full-vga ]] || { vga_demo=1; showcase_demo=1; }
 [[ $mode == elf-486-norwx || $mode == elf-486-min ]] && no_strict_rwx=1
 [[ $mode != elf-486-noearlycon && $text_stage == 0 ]] || noearlycon=1
 if ((tiny486)); then
@@ -73,6 +87,8 @@ fi
 check() { printf '%s  %s\n' "$1" "$2" | sha256sum -c -; }
 archive="$cache/downloads/linux-6.1.192.tar.xz"
 check 1e88e317e20dbc79a2cb9e3d9667e908b262d12e76eb66eed894c5460eb87fca "$archive"
+bb_archive="$cache/downloads/busybox-1.38.0.tar.bz2"
+check 34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2 "$bb_archive"
 check b58c49ad4e7ea83e6f008567916c8f8062e00dd2db72b248f1a81aae099c6e1f "$release_work/rootfs.cpio"
 mkdir -p "$t/src" "$t/kernel"
 tar -xf "$archive" --strip-components=1 -C "$t/src"
@@ -88,13 +104,106 @@ fi
 export ARCH=i386 CROSS_COMPILE="$cache/tool/bin/i686-linux-" LOCALVERSION=
 export SOURCE_DATE_EPOCH=1704067200 KBUILD_BUILD_USER=tiny KBUILD_BUILD_HOST=serial
 export KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP="Mon Jan  1 00:00:00 UTC 2024"
-if [[ $mode == both-cut ]] || { ((elf_stage)) && ((!tiny_userspace)); }; then
+if [[ $mode == both-cut ]] || { ((elf_stage)) && ((!tiny_userspace)) && ((!bb_demo)); }; then
     check 945376c3f1bc3c754bb7081310a06d68528abe87d03bb258b00dabbfdf4c67bd "$release_work/busybox.elf"
     "${CROSS_COMPILE}objcopy" --strip-section-headers "$release_work/busybox.elf" "$t/busybox.elf"
     python3 "$repo/scripts/measure-stream.py" --compare-userspace "$release_work/busybox.elf" "$t/busybox.elf"
     touch -d "@$SOURCE_DATE_EPOCH" "$t/busybox.elf"
     cc -O2 "$t/src/usr/gen_init_cpio.c" -o "$t/gen_init_cpio"
     (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" "$repo/config/rootfs.list" > kernel/rootfs.cpio)
+fi
+if ((bb_demo)); then
+    bb_src="$t/busybox-source"
+    mkdir -p "$bb_src"
+    tar -xf "$bb_archive" --strip-components=1 -C "$bb_src"
+    mkdir -p "$t/bb"
+    cp "$repo/config/busybox.config" "$t/bb/base.fragment"
+    if ((ash_demo)); then
+        cp "$repo/experiments/minimal-userspace/busybox-ashdemo.fragment" "$t/bb/demo.fragment"
+        if ((net_demo)); then
+            cat "$repo/experiments/minimal-userspace/busybox-netdemo.fragment" >> "$t/bb/demo.fragment"
+        fi
+        if ((full_demo)); then
+            cat "$repo/experiments/minimal-userspace/busybox-full.fragment" >> "$t/bb/demo.fragment"
+        fi
+        if ((showcase_demo)); then
+            sed -i '/^CONFIG_FEATURE_WGET_TIMEOUT=y$/d' "$t/bb/demo.fragment"
+            cat "$repo/experiments/minimal-userspace/busybox-showcase.fragment" >> "$t/bb/demo.fragment"
+        fi
+    else
+        cp "$repo/config/hush.config" "$t/bb/hush.fragment"
+        cp "$repo/experiments/minimal-userspace/busybox-demo.fragment" "$t/bb/demo.fragment"
+    fi
+    bbmake() { make -C "$bb_src" O="$t/bb" ARCH=i386 CROSS_COMPILE="$cache/tool/bin/i686-linux-" "$@"; }
+    bbmake allnoconfig
+    if ((ash_demo)); then
+        "$t/src/scripts/kconfig/merge_config.sh" -m -O "$t/bb" \
+            "$t/bb/.config" "$t/bb/base.fragment" "$t/bb/demo.fragment"
+    else
+        "$t/src/scripts/kconfig/merge_config.sh" -m -O "$t/bb" \
+            "$t/bb/.config" "$t/bb/base.fragment" "$t/bb/hush.fragment" "$t/bb/demo.fragment"
+    fi
+    bbmake oldconfig < <(yes '')
+    if ((net_demo)); then
+        grep -Fxq 'CONFIG_RX=y' "$t/bb/.config"
+    fi
+        if ((full_demo)); then
+            for symbol in VI LESS IP TOP TAR GZIP GUNZIP FIND; do
+                grep -Fxq "CONFIG_${symbol}=y" "$t/bb/.config"
+            done
+        fi
+    bbmake -j"${JOBS:-$(nproc)}" \
+        EXTRA_CFLAGS="-Oz -flto -ffile-prefix-map=$bb_src=. -ffile-prefix-map=$t=." \
+        AR="$cache/tool/bin/i686-linux-gcc-ar" EXTRA_LDFLAGS=-flto busybox
+    "$cache/tool/bin/i686-linux-strip" -o "$t/busybox.elf" "$t/bb/busybox"
+    touch -d "@$SOURCE_DATE_EPOCH" "$t/busybox.elf"
+    cc -O2 "$t/src/usr/gen_init_cpio.c" -o "$t/gen_init_cpio"
+    if ((ash_demo)); then
+        cp "$repo/experiments/minimal-userspace/init-netdemo" "$t/init-netdemo"
+        cp "$repo/experiments/minimal-userspace/rootfs-busybox-ashdemo.list" "$t/demo.list"
+        if ((net_demo)); then
+            cp "$repo/experiments/minimal-userspace/udhcpc.script" "$t/udhcpc.script"
+            touch -d "@$SOURCE_DATE_EPOCH" "$t/udhcpc.script"
+            cat "$repo/experiments/minimal-userspace/rootfs-busybox-netdemo.list" >> "$t/demo.list"
+        fi
+        if ((vga_demo)); then
+            "$cache/tool/bin/i686-linux-gcc" -Os -static -s -march=i486 -Wl,--build-id=none \
+                -ffile-prefix-map="$repo"=. -o "$t/vgaretro.elf" \
+                "$repo/experiments/minimal-userspace/games/vga-retro.c" -lm
+            touch -d "@$SOURCE_DATE_EPOCH" "$t/vgaretro.elf"
+            cat "$repo/experiments/minimal-userspace/rootfs-busybox-vga.list" >> "$t/demo.list"
+        fi
+        if ((full_demo)); then
+            cat "$repo/experiments/minimal-userspace/rootfs-busybox-full.list" >> "$t/demo.list"
+        fi
+        if ((!no_snake)); then
+            "$cache/tool/bin/i686-linux-gcc" -Os -static -s -march=i486 -Wl,--build-id=none \
+                -ffile-prefix-map="$repo"=. -o "$t/snake.elf" \
+                "$repo/experiments/minimal-userspace/snake.c"
+            touch -d "@$SOURCE_DATE_EPOCH" "$t/snake.elf"
+        fi
+        if ((net_demo)); then
+            "$cache/tool/bin/i686-linux-gcc" -Os -static -s -march=i486 -Wl,--build-id=none \
+                -ffile-prefix-map="$repo"=. -o "$t/upload-probe.elf" \
+                "$repo/experiments/minimal-userspace/upload-probe.c"
+            touch -d "@$SOURCE_DATE_EPOCH" "$t/upload-probe.elf"
+        fi
+        touch -d "@$SOURCE_DATE_EPOCH" "$t/init-netdemo"
+        if ((no_snake)); then
+            sed '/^file \/bin\/snake snake\.elf /d' "$t/demo.list" > "$t/demo.list.tmp"
+            mv "$t/demo.list.tmp" "$t/demo.list"
+        fi
+        (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" demo.list > kernel/rootfs.cpio)
+    else
+        cp "$t/busybox.elf" "$t/busybox-demo.elf"
+        cp "$t/busybox-demo.elf" "$t/busybox.elf"
+        "$cache/tool/bin/i686-linux-gcc" -Os -static -s -Wl,--build-id=none \
+            -ffile-prefix-map="$repo"=. -o "$t/ramapp.elf" \
+            "$repo/experiments/minimal-userspace/ramapp.c"
+        touch -d "@$SOURCE_DATE_EPOCH" "$t/ramapp.elf"
+        (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" \
+            "$repo/experiments/minimal-userspace/rootfs-busybox-demo.list" > kernel/rootfs.cpio)
+    fi
 fi
 if ((tiny_userspace)); then
     mkdir -p "$t/root/bin"
@@ -105,7 +214,7 @@ if ((tiny_userspace)); then
         "$repo/experiments/minimal-userspace/rootfs.list" > kernel/rootfs.cpio)
 fi
 if ((elf_stage)); then
-    if ((!tiny_userspace)); then
+    if ((!tiny_userspace)) && ((!bb_demo)); then
         check f5167af670d3fecb0703524e97aa9b5a283c754b12856f78f012d867c054857e "$t/kernel/rootfs.cpio"
     fi
     patches=(01-link-gc 02-share-hash-rounds 03-fold-known-answers 04-index-decoder-tables)
@@ -115,8 +224,16 @@ if ((elf_stage)); then
     "$t/src/scripts/config" --file "$t/kernel/.config" -e X86_TINY_GC -e LD_DEAD_CODE_DATA_ELIMINATION
 fi
 if ((tiny486)); then
-    if [[ $mode == elf-486 || $mode == elf-486-norwx ]]; then
+    if ((vga_demo)); then
+        syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486-full-vga.txt"
+    elif ((full_demo)); then
+        syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486-full.txt"
+    elif ((ash_demo)); then
+        syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486-netdemo.txt"
+    elif [[ $mode == elf-486 || $mode == elf-486-norwx ]]; then
         syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486-base.txt"
+    elif [[ $mode == elf-486-bbdemo ]]; then
+        syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486-bbdemo.txt"
     else
         syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486.txt"
     fi
@@ -133,6 +250,9 @@ if ((tiny486)); then
     fi
     if ((noearlycon)); then
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/15-no-earlycon-for-serial-shell.patch")
+    fi
+    if ((net_demo)); then
+        (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/24-minimal-ipv4-defaults.patch")
     fi
     if ((no_strict_rwx)); then
         (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/14-optional-rwx-for-tiny-profile.patch")
@@ -166,15 +286,37 @@ if ((tiny486)); then
     if ((text_stage)); then
         cat "$repo/config/kernel-486-text.fragment" >> "$t/kernel/kernel-486.fragment"
     fi
+    if ((ash_demo)); then
+        cat "$repo/experiments/kernel-elf/kernel-486-ashdemo.fragment" >> "$t/kernel/kernel-486.fragment"
+    fi
+    if ((net_demo)); then
+        cat "$repo/experiments/kernel-elf/kernel-486-netdemo.fragment" >> "$t/kernel/kernel-486.fragment"
+    fi
+    if ((vga_demo)); then
+        cat "$repo/experiments/kernel-elf/kernel-486-vga.fragment" >> "$t/kernel/kernel-486.fragment"
+    fi
     "$t/src/scripts/kconfig/merge_config.sh" -m -O "$t/kernel" \
         "$t/kernel/.config" "$t/kernel/kernel-486.fragment"
+    if ((net_demo)); then
+        # QEMU uses one NE2000 PCI card, so keep its 8390 driver family only.
+        while read -r symbol; do
+            [[ $symbol == NET_VENDOR_8390 || $symbol == NET_VENDOR_NATSEMI ]] || \
+                "$t/src/scripts/config" --file "$t/kernel/.config" -d "$symbol"
+        done < <(grep -RhoE '^config NET_VENDOR_[A-Z0-9_]+' \
+            "$t/src/drivers/net/ethernet" | awk '{print $2}' | sort -u)
+        "$t/src/scripts/config" --file "$t/kernel/.config" \
+            -e NET_VENDOR_NATSEMI -e NET_VENDOR_8390 -e NE2K_PCI -d SERIAL_8250_PCI
+    fi
     python3 "$repo/scripts/filter-i386-syscalls.py" \
         "$t/src/arch/x86/entry/syscalls/syscall_32.tbl" \
         "$syscall_allow" "$t/syscall_32.tbl"
     mv "$t/syscall_32.tbl" "$t/src/arch/x86/entry/syscalls/syscall_32.tbl"
     "$t/src/scripts/config" --file "$t/kernel/.config" \
-        -d M686 -d M486SX -e M486 -d CPU_SUP_INTEL -e INIT_STACK_NONE \
+        -d M686 -d M486SX -e M486 -e INIT_STACK_NONE \
         -d INIT_STACK_ALL_PATTERN -d INIT_STACK_ALL_ZERO
+    if ((!net_demo)); then
+        "$t/src/scripts/config" --file "$t/kernel/.config" -d CPU_SUP_INTEL
+    fi
     if ((no_strict_rwx)); then
         "$t/src/scripts/config" --file "$t/kernel/.config" -d STRICT_KERNEL_RWX
     fi
@@ -204,13 +346,30 @@ EOF
 fi
 kmake() { make -C "$t/src" O="$t/kernel" KCFLAGS=-Oz XZ="$encoder" "$@"; }
 kmake olddefconfig
+if ((net_demo)); then
+    grep -Fxq 'CONFIG_NE2K_PCI=y' "$t/kernel/.config"
+    grep -Fxq 'CONFIG_PACKET=y' "$t/kernel/.config"
+    grep -Fxq 'CONFIG_POSIX_TIMERS=y' "$t/kernel/.config"
+fi
+if ((ash_demo)); then
+    grep -Fxq 'CONFIG_BINFMT_SCRIPT=y' "$t/kernel/.config"
+    grep -Fxq 'CONFIG_COMPAT_32BIT_TIME=y' "$t/kernel/.config"
+fi
+if ((vga_demo)); then
+    grep -Fxq 'CONFIG_X86_IOPL_IOPERM=y' "$t/kernel/.config"
+    grep -Fxq 'CONFIG_DEVMEM=y' "$t/kernel/.config"
+fi
 if ((elf_stage)); then
     grep -Fxq 'CONFIG_X86_TINY_GC=y' "$t/kernel/.config"
     grep -Fxq 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' "$t/kernel/.config"
 fi
 if ((tiny486)); then
     grep -Fxq 'CONFIG_M486=y' "$t/kernel/.config"
-    grep -Fxq '# CONFIG_CPU_SUP_INTEL is not set' "$t/kernel/.config"
+    if ((net_demo)); then
+        grep -Fxq 'CONFIG_CPU_SUP_INTEL=y' "$t/kernel/.config"
+    else
+        grep -Fxq '# CONFIG_CPU_SUP_INTEL is not set' "$t/kernel/.config"
+    fi
     grep -Fxq 'CONFIG_INIT_STACK_NONE=y' "$t/kernel/.config"
     ((no_strict_rwx)) && grep -Fxq '# CONFIG_STRICT_KERNEL_RWX is not set' "$t/kernel/.config"
     ((!noearlycon)) || ! grep -Fxq 'CONFIG_SERIAL_EARLYCON=y' "$t/kernel/.config"
@@ -233,13 +392,24 @@ mkdir -p "$out"
 python3 "$repo/scripts/measure-stream.py" "$t/kernel" "$t/ordinary.elf" > "$out/sizes.json"
 if ((tiny486)); then
     if ((text_stage)); then
-        text_check=(--require-cut)
-        ((text_stage < 4)) || text_check+=(--require-no-ramfs-throttle)
-        if ((text_stage >= 5)); then
-            text_check+=(--require-no-mitigations)
+        if ((net_demo)); then
+            # dmesg needs printk; printk disables the fixed-486 text profile's
+            # Kconfig gate and brings back code checked by its size assertions.
+            # This capability-focused build keeps printk and validates by boot.
+            text_check=()
+        else
+            text_check=(--require-cut)
+            ((text_stage < 4)) || text_check+=(--require-no-ramfs-throttle)
+            if ((text_stage >= 5)); then
+                text_check+=(--require-no-mitigations)
+            fi
+            if ((text_stage >= 6)); then
+                text_check+=(--require-no-crypto-selftests)
+            fi
         fi
-        if ((text_stage >= 6)); then
-            text_check+=(--require-no-crypto-selftests)
+        if ((vga_demo)); then
+            cp "$t/vgaretro.elf" "$out/vgaretro.elf"
+            touch "$out/vga.profile"
         fi
         python3 "$repo/scripts/check-text-link.py" "$t/kernel" "${text_check[@]}"
     fi
@@ -258,6 +428,31 @@ if ((tiny486)); then
         cp "$t/root/bin/tinybox" "$out/tinybox.elf"
         cp "$t/kernel/rootfs.cpio" "$out/rootfs.cpio"
     fi
+    if ((bb_demo)); then
+        cp "$t/busybox.elf" "$out/busybox.elf"
+        cp "$t/kernel/rootfs.cpio" "$out/rootfs.cpio"
+        if ((ash_demo)); then
+            if ((!no_snake)); then cp "$t/snake.elf" "$out/snake.elf"; fi
+            cp "$t/bb/demo.fragment" "$out/busybox-ashdemo.fragment"
+            cp "$t/bb/.config" "$out/busybox.config"
+            touch "$out/ashdemo.profile"
+            if ((net_demo)); then
+                touch "$out/netdemo.profile"
+                cp "$t/upload-probe.elf" "$out/upload-probe.elf"
+            fi
+            if ((full_demo)); then
+                touch "$out/fulldemo.profile"
+                cp "$repo/experiments/minimal-userspace/busybox-full.fragment" "$out/busybox-full.fragment"
+            fi
+            if ((showcase_demo)); then
+                touch "$out/showcase.profile"
+                cp "$repo/experiments/minimal-userspace/busybox-showcase.fragment" "$out/busybox-showcase.fragment"
+            fi
+        else
+            cp "$t/ramapp.elf" "$out/ramapp.elf"
+            cp "$repo/experiments/minimal-userspace/busybox-demo.fragment" "$out/busybox-demo.fragment"
+        fi
+    fi
 fi
 if [[ $mode == both-cut ]] || ((elf_stage)); then
     # Strip Kbuild's four-byte length trailer to export an ordinary standalone XZ file.
@@ -272,18 +467,45 @@ else
     (cd "$out"; sha256sum bzImage > SHA256SUMS)
 fi
 if ((tiny486)); then
-    python3 "$repo/scripts/smoke.py" "$out" --ram 4 --cpu 486 --log "$out/serial.txt"
-    if ((noearlycon)); then
-        python3 "$repo/scripts/smoke.py" "$out" --ram 3 --cpu 486 --log "$out/serial-3MiB.txt"
+    if ((ash_demo)); then
+        python3 "$repo/scripts/smoke.py" "$out" --ram 16 --cpu 486 --full-demo --log "$out/full-demo-serial.txt" || exit $?
+    else
+        python3 "$repo/scripts/smoke.py" "$out" --ram 4 --cpu 486 --log "$out/serial.txt" || exit $?
+    fi
+    if ((noearlycon)) && ((!ash_demo)); then
+        python3 "$repo/scripts/smoke.py" "$out" --ram 3 --cpu 486 --log "$out/serial-3MiB.txt" || exit $?
+    fi
+    if ((net_demo)); then
+        python3 "$repo/scripts/ram-sweep.py" "$out" --max 8 --jobs 1 --timeout 5 \
+            --cpu 486 --full-demo > "$out/ram-full-demo.tsv" || exit $?
+        python3 "$repo/scripts/xmodem-smoke.py" "$out" "$out/upload-probe.elf" --ram 6 --cpu 486 \
+            > "$out/xmodem-serial.txt" 2>&1 || exit $?
     fi
     (cd "$out"; files=(bzImage kernel.elf kernel.elf.xz kernel.config \
-        kernel-486.fragment sections.tsv function-sizes.tsv sizes.json syscall-keep.txt \
-        xz-486.args serial.txt); [[ ! -f serial-3MiB.txt ]] || files+=(serial-3MiB.txt); \
+        kernel-486.fragment sections.tsv function-sizes.tsv sizes.json \
+        xz-486.args); \
+        files+=(syscall-keep.txt); \
+        [[ ! -f serial.txt ]] || files+=(serial.txt); \
+        [[ ! -f full-demo-serial.txt ]] || files+=(full-demo-serial.txt); \
+        [[ ! -f showcase-serial.txt ]] || files+=(showcase-serial.txt); \
+        [[ ! -f serial-3MiB.txt ]] || files+=(serial-3MiB.txt); \
         if [[ -f tinybox.elf ]]; then files+=(tinybox.elf rootfs.cpio); fi; \
+        if [[ -f ashdemo.profile ]]; then files+=(busybox.elf rootfs.cpio busybox-ashdemo.fragment busybox.config); \
+        [[ ! -f snake.elf ]] || files+=(snake.elf); \
+        elif [[ -f busybox.elf ]]; then files+=(busybox.elf ramapp.elf rootfs.cpio busybox-demo.fragment); fi; \
+        [[ ! -f fulldemo.profile ]] || files+=(fulldemo.profile busybox-full.fragment); \
+        [[ ! -f showcase.profile ]] || files+=(showcase.profile busybox-showcase.fragment); \
+        [[ ! -f netdemo.profile ]] || files+=(netdemo.profile); \
         [[ ! -f ram.tsv ]] || files+=(ram.tsv); \
+        [[ ! -f ram-full-demo.tsv ]] || files+=(ram-full-demo.tsv); \
+        [[ ! -f fulldemo.profile ]] || files+=(busybox-full.fragment fulldemo.profile); \
+        [[ ! -f upload-probe.elf ]] || files+=(upload-probe.elf); \
+        [[ ! -f vgaretro.elf ]] || files+=(vgaretro.elf); \
+        [[ ! -f vga.profile ]] || files+=(vga.profile); \
+        [[ ! -f xmodem-serial.txt ]] || files+=(xmodem-serial.txt); \
         [[ ! -f validation.txt ]] || files+=(validation.txt); \
         sha256sum "${files[@]}" > SHA256SUMS)
 else
-    python3 "$repo/scripts/smoke.py" "$out" --ram 4 --log "$out/serial.txt"
+    python3 "$repo/scripts/smoke.py" "$out" --ram 4 --log "$out/serial.txt" || exit $?
 fi
 cat "$out/sizes.json"

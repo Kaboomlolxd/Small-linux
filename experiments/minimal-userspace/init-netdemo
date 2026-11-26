@@ -1,0 +1,8 @@
+#!/bin/sh
+PATH=/bin:/sbin
+export PATH
+mount -t proc proc /proc
+mount -t devpts devpts /dev/pts
+if [ -x /bin/ifconfig ]; then ifconfig eth0 up; fi
+echo "Tiny Linux workbench ready"
+exec /bin/sh

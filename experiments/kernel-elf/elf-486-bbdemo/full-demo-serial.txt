@@ -1,0 +1,32 @@
+
+
+BusyBox v1.38.0 (2024-01-01 00:00:00 UTC) hush - the humble shell
+
+/ # echo hello > /demo.txt
+/ # cat /demo.txt | wc -c
+6
+/ # cat /demo.txt
+hello
+/ # /bin/ramapp
+[ramapp] Hello from a separately compiled i386 Linux ELF.
+[ramapp] The kernel loaded and ran this program from the RAM filesystem.
+/ # mkdir /work
+/ # echo tiny Linux > /work/note.txt
+/ # cp /work/note.txt /work/copied.txt
+/ # mv /work/copied.txt /work/renamed.txt
+/ # ls -1 /work
+note.txt
+renamed.txt
+/ # grep Linux /work/renamed.txt
+tiny Linux
+/ # cat /work/renamed.txt | wc -c
+11
+/ # rm -f /work/note.txt
+/ # ls -1 /work
+renamed.txt
+/ # rm -rf /work
+/ # rm -f /demo.txt
+/ # ls -1 /
+bin
+dev
+/ # 

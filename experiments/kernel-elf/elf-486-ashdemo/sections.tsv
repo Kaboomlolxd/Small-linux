@@ -1,0 +1,18 @@
+category	area	bytes
+file	.text	535944
+file	.rodata	70464
+file	__param	400
+file	__ex_table	2820
+file	.notes	124
+file	.data	85376
+file	.vvar	4096
+file	.init.text	48834
+file	.altinstr_aux	918
+file	.init.data	25804
+file	embedded cpio	315392
+file	.altinstructions	3648
+file	.altinstr_replacement	1290
+file	ELF headers and file gaps	9396
+file	TOTAL on disk	1104506
+memory only	.bss	57344
+memory only	.brk	1138688

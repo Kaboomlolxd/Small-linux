@@ -1,0 +1,46 @@
+# Additive profile fragment for the fixed, single-vCPU QEMU 486 target.
+CONFIG_M486=y
+# CONFIG_M486SX is not set
+# CONFIG_M686 is not set
+# CONFIG_CPU_SUP_INTEL is not set
+CONFIG_INIT_STACK_NONE=y
+CONFIG_X86_TINY_NO_PERF=y
+CONFIG_X86_TINY_GC=y
+CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y
+# Requires patch 16 and the fixed 486 profile.
+CONFIG_X86_TINY_TEXT=y
+# Execute /init and ordinary shell scripts, and support the 32-bit libc ABI.
+CONFIG_BINFMT_SCRIPT=y
+CONFIG_COMPAT_32BIT_TIME=y
+CONFIG_UNIX98_PTYS=y
+CONFIG_PROC_FS=y
+CONFIG_CPU_SUP_INTEL=y
+CONFIG_NET=y
+CONFIG_INET=y
+# This guest only needs QEMU's small IPv4 user-mode network adapter.
+# DHCP receives the initial broadcast through AF_PACKET.
+CONFIG_PACKET=y
+# CONFIG_UNIX is not set
+# CONFIG_IPV6 is not set
+# CONFIG_INET_DIAG is not set
+# CONFIG_NET_IP_TUNNEL is not set
+# CONFIG_INET_TUNNEL is not set
+# CONFIG_NET_RX_BUSY_POLL is not set
+# The fixed QEMU guest does not use wireless or ethtool netlink.
+# CONFIG_WIRELESS is not set
+# CONFIG_ETHTOOL_NETLINK is not set
+# CONFIG_NETWORK_FILESYSTEMS is not set
+# CONFIG_PCIEASPM is not set
+# CONFIG_PCI_QUIRKS is not set
+# CONFIG_VGA_ARB is not set
+CONFIG_TCP_CONG_ADVANCED=y
+# CONFIG_TCP_CONG_CUBIC is not set
+CONFIG_DEFAULT_RENO=y
+CONFIG_PRINTK=y
+CONFIG_POSIX_TIMERS=y
+CONFIG_PCI=y
+CONFIG_NETDEVICES=y
+CONFIG_ETHERNET=y
+CONFIG_NET_VENDOR_NATSEMI=y
+CONFIG_NET_VENDOR_8390=y
+CONFIG_NE2K_PCI=y

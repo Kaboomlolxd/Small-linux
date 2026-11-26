@@ -1,8 +1,27 @@
 # Tiny Serial Linux
 
-**A 328.5 KiB Linux system with an interactive shell, files, and pipes.** The smallest verified image is [336,384 bytes](experiments/kernel-elf/elf-486-tinyuserspace/bzImage), runs the exact demo at **3 MiB** of QEMU guest RAM, and is **22,016 bytes below** the 350 KiB (358,400-byte) stretch target. It uses a compact, limited shell and multicall `cat`/`wc` built from [small C sources](experiments/minimal-userspace/README.md).
+## Choose a profile
 
-The full static BusyBox profile remains available at [373,248 bytes](experiments/kernel-elf/elf-486-serialsetup/bzImage), also passing at 3 MiB. The smaller userspace saves **36,864 bytes** from the complete image while leaving kernel `.text` and its configuration unchanged. Compare both profiles and their feature tradeoffs in the [userspace cut report](experiments/minimal-userspace/README.md).
+Each profile is a separate, pinned build output under `experiments/kernel-elf/`. Size is the exact complete `bzImage` passed to QEMU; embedded initramfs bytes are counted once. “Connected” means QEMU user networking with an emulated NE2000 PCI card.
+
+| Profile | Boot payload | Network / Snake | RAM floor | Build |
+|---|---:|---|---:|---|
+| [Tiny offline shell](experiments/kernel-elf/elf-486-tinyuserspace/) | **336,384 B** (328.5 KiB) | No / No | 3 MiB | `bash scripts/build-stream-cut.sh elf-486-tinyuserspace` |
+| [Offline command demo](experiments/kernel-elf/elf-486-bbdemo/) | **397,824 B** (388.5 KiB) | No / ELF app | 3 MiB | `bash scripts/build-stream-cut.sh elf-486-bbdemo` |
+| [Connected, no Snake](experiments/kernel-elf/elf-486-netdemo-nosnake/) | **901,632 B** (880.5 KiB) | Yes / No | 6 MiB | `bash scripts/build-stream-cut.sh elf-486-netdemo-nosnake` |
+| [Connected with Snake](experiments/kernel-elf/elf-486-netdemo/) | **905,728 B** (884.5 KiB) | Yes / Yes | 6 MiB | `bash scripts/build-stream-cut.sh elf-486-netdemo` |
+| [Full connected workbench](experiments/kernel-elf/elf-486-full/) | **942,592 B** (920.5 KiB) | Yes / Yes | 6 MiB | `bash scripts/build-stream-cut.sh elf-486-full` |
+| [VGA pixel showcase](experiments/kernel-elf/elf-486-full-vga/) | **950,784 B** (928.5 KiB) | Yes / No | 6 MiB | `bash scripts/build-stream-cut.sh elf-486-full-vga` |
+
+The 336,384-byte image is the 350 KiB stretch-goal build. The 397,824-byte profile adds a conventional BusyBox shell and command set. Connected variants add DHCP, HTTP, and serial ELF upload; the full profile also adds a pager, editor, process monitor, `ip`, and archive/compression tools. The full profile passes its complete clean-boot demo and serial upload at 6 MiB RAM. See the [profile measurements and notes](experiments/kernel-elf/README.md#profile-catalog).
+
+The smallest offline image is [336,384 bytes](experiments/kernel-elf/elf-486-tinyuserspace/bzImage) (328.5 KiB). It reaches a serial shell at 3 MiB RAM and passes the required real redirection and pipe demo. This remains the 350 KiB stretch-goal build.
+
+For an everyday terminal demo, the [connected BusyBox Ash workbench](experiments/kernel-elf/elf-486-netdemo/) is **905,728 bytes** (884.5 KiB), passes the full demo at **6 MiB RAM**, and stays below 1 MiB. It includes filesystem and text commands, process and memory inspection, `dmesg`, DHCP, HTTP download, XMODEM serial upload, and a separately compiled static i386 Snake program. It obtains a public web page over HTTP and searches the downloaded file with `grep`.
+
+For a kernel-plus-terminal count that excludes Snake, use the matching [no-Snake image](experiments/kernel-elf/elf-486-netdemo-nosnake/): **901,632 bytes**. The Snake ELF is 37,680 bytes as a standalone file, but because it is inside the compressed initramfs, removing it reduces the full `bzImage` by **4,096 bytes**. Both variants include XMODEM upload and pass the same shell, filesystem, DHCP, HTTP, and uploaded-program demos at 6 MiB RAM.
+
+The [offline command-rich BusyBox profile](experiments/kernel-elf/elf-486-bbdemo/bzImage) is 397,824 bytes and runs a shipped ELF program at 3 MiB RAM. The offline Ash profile is 504,320 bytes (492.5 KiB). The connected profile adds the network stack, NE2000 driver, DHCP and HTTP commands, kernel logging, and POSIX timers. See the [kernel profile report](experiments/kernel-elf/README.md) and [userspace comparison](experiments/minimal-userspace/README.md) for measured tradeoffs, including why this build uses Ash rather than a separate Dash executable.
 
 The [kernel cut report](experiments/kernel-elf/text-cuts/README.md) records reductions to kernel `.text` and x86 setup code. In the BusyBox profile the raw kernel ELF is 780,316 bytes, including one 113,152-byte initramfs, and compresses to a 342,376-byte XZ stream inside its 373,248-byte image. The tiny userspace profile's raw ELF is 702,492 bytes with a 34,816-byte cpio and a 306,416-byte XZ stream. Each [measured profile](experiments/kernel-elf/) includes its image, configuration, checksums and clean-boot transcripts.
 
@@ -13,6 +32,62 @@ The [boot image size audit](docs/size-audit.md) breaks down the tagged release a
 The [subsequent perf and XZ experiment](experiments/stream-cut/README.md) reached **520,704 bytes (508.5 KiB)** and passed the serial demo at **4 MiB RAM**. Its report links the boot image and standalone XZ stream and measures compression changes separately from omitted kernel features.
 
 The [earlier kernel ELF cuts](experiments/kernel-elf/README.md) reached 393,728 bytes before the latest changes to the decoder, serial driver, floating-point paths, RAM-only write throttling and CPU mitigation initialization.
+
+## Optional serial games
+
+The full profile also has a measured find applet. It adds no bytes to the 942,592-byte image at the current compression/layout boundary and is covered by the clean-boot test. The [record-ready external-games profile](experiments/kernel-elf/elf-486-full-nosnake-showcase/) is 938,496 bytes and has no Snake or game ELFs bundled. Its showcase downloads Snake, Matrix rain, 2048, and an ASCII donut over HTTP, runs them from RAM, then uploads and executes a test ELF over XMODEM. Build the separate host-side programs with bash scripts/build-serial-games.sh. See the [serial games guide](experiments/minimal-userspace/games/README.md).
+
+The [full edited showcase](dist/demo-video/tiny-linux-showcase.mp4) is a 147.8-second, 1280×928 video: BusyBox shell and file utilities, DHCP and HTTP, Snake, Matrix rain, 2048, the ASCII donut, and serial ELF upload, followed by the actual QEMU VGA plasma and pixel Pong from the screen recording. It has a short title card and a transition label before VGA. The opening shell pipeline example is trimmed out. The source VGA recording is `C:\Users\Kaboom\Videos\Screen Recordings\Screen Recording 2026-11-26 163938.mp4`.
+
+## VGA pixel showcase
+
+The [VGA profile](experiments/kernel-elf/elf-486-full-vga/) measures **950,784 bytes** (928.5 KiB) and passes its clean-boot test at **6 MiB RAM**. It adds a 29,792-byte static i386 executable to the full workbench initramfs. `/bin/vgaretro plasma` draws a 320x200, 256-color plasma directly through standard VGA mode 13h; `/bin/vgaretro pong --demo` draws pixel Pong. The smoke test explicitly enables `-vga std` because `-nodefaults` suppresses the default VGA device.
+
+The test confirmed the four-apple Snake route and wall crash, both pixel programs, the shell workflow, downloaded terminal games, and serial ELF upload. The guest has no virtual disk. The profile's RAM sweep fails at 1–5 MiB and passes at 6–8 MiB. `--show-vga` opens the graphical QEMU adapter if the installed QEMU has a GUI backend; this machine's WSL QEMU only provides the `none` backend, so the graphics were verified with serial completion markers but could not be shown in a VGA window here.
+
+## Run the full terminal demo
+
+The connected image is 905,728 bytes, boots with 6 MiB guest RAM, and includes a real Ash terminal, selected filesystem and text utilities, DHCP and plain HTTP, BusyBox `rx` for XMODEM transfers, and `/bin/snake`. Linux executes static i386 ELF programs, including Snake and a program uploaded over serial. The [XMODEM runner](scripts/xmodem-smoke.py) starts QEMU, transfers a host ELF into guest RAM, marks it executable, and runs it. QEMU exits through its control monitor after the demo. No virtual disk is used; the guest downloads the public HTML page during the network demo.
+
+The previous live QEMU recording has been replaced by the external-games showcase linked above.
+
+## Boot the connected workbench
+
+From the repository root in Linux or WSL with QEMU installed, run:
+
+```sh
+qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 6M -nodefaults -nic user,model=ne2k_pci -display none -serial mon:stdio -no-reboot -kernel experiments/kernel-elf/elf-486-netdemo/bzImage -append 'console=ttyS0,115200 rdinit=/init quiet'
+```
+
+The initramfs is embedded in `bzImage`; there is no disk or external initrd. The initial shell is interactive on the serial terminal. Try the required pipeline, then Snake and a public HTTP fetch:
+
+```console
+# echo hello > /demo.txt
+# cat /demo.txt | wc -c
+6
+# /bin/snake
+# udhcpc -n -q -T 2 -t 3 -i eth0 -s /etc/udhcpc.script
+# wget -T 6 -qO /tmp/example.html http://example.com/
+# grep -i 'Example Domain' /tmp/example.html
+```
+
+In this manually launched QEMU session, press **Ctrl+A**, then **X** to quit. The Windows recorder exits through QMP after the scripted demo.
+
+The QEMU user network gives the guest a DHCP lease through its emulated NE2000 card. For the full clean-boot check, including file operations, `dmesg`, DHCP, the deterministic HTTP fixture, Snake, and a bounded public fetch, run:
+
+```sh
+python3 scripts/smoke.py experiments/kernel-elf/elf-486-netdemo --ram 6 --cpu 486 --full-demo --try-internet
+```
+
+To transfer and execute any compatible static i386 `ET_EXEC` ELF, run:
+
+```sh
+python3 scripts/xmodem-smoke.py experiments/kernel-elf/elf-486-netdemo /path/to/program.elf --ram 6 --cpu 486 --guest-path /tmp/program --live
+```
+
+The XMODEM runner starts a clean guest, transfers the file with CRC checks, runs `chmod +x`, then executes the guest path. `--expect 'text'` can require a marker in the program output. `/tmp` lives in RAM and is cleared on reboot.
+
+The **6 MiB** RAM floor is separate from the **905,728-byte** boot payload: 1–5 MiB failed to reach the serial prompt and 6–8 MiB passed the full local network demo. The additional public fetch and XMODEM upload also passed at 6 MiB. The XZ stream is 875,752 bytes, and the embedded cpio is counted once as part of the kernel image.
 
 ## Boot the 350 KiB profile
 
@@ -35,6 +110,8 @@ Press **Ctrl+C** to quit QEMU. The next boot starts with a fresh root filesystem
 Linux starts `/bin/sh` as PID 1. The compact shell implements the interactive command loop, `echo`, output redirection, and one real pipe. It launches the shipped `/bin/cat` and `/bin/wc` as separate processes; both names link to one static multicall ELF. This is a deliberately limited shell: it supports simple whitespace-separated commands, one pipe, and `>` redirection, without quoting, expansion, scripting, or a general utility set. There is no preset demo file or startup script that prints the answer. The normal BusyBox profile remains available in the [serial-only kernel build](experiments/kernel-elf/elf-486-serialsetup/); type the same demo there for a broader hush shell. See the [small rootfs manifest](experiments/minimal-userspace/rootfs.list) and [recorded serial session](experiments/kernel-elf/elf-486-tinyuserspace/serial-3MiB.txt).
 
 ## Original releases: size results
+
+The command-rich BusyBox build is a separate measured profile: its [size report](experiments/kernel-elf/elf-486-bbdemo/sizes.json) records an 847,900-byte raw ELF, 367,232-byte XZ stream, and **397,824-byte complete bzImage**, with a separately compiled 13,036-byte ELF app included in the initramfs. Its full serial transcript and 1–3 MiB RAM results are stored with the profile. See the [full demo notes](experiments/kernel-elf/README.md#command-rich-busybox-demo).
 
 Every row passed [the same clean-boot smoke test](scripts/smoke.py). All sizes are bytes. **Total** is the sum of the files actually passed to QEMU. The inner compressed member is already inside the bzImage; it is shown for comparison only. QEMU and its firmware are host prerequisites.
 
@@ -70,7 +147,7 @@ The tested host is **x86_64 Fedora 43 on WSL2**. The prebuilt cross compiler req
 sudo dnf install gcc make flex bison bc binutils perl gawk diffutils findutils coreutils tar gzip xz bzip2 curl-minimal openssl-devel elfutils-libelf-devel git python3 qemu-system-x86-core seabios-bin
 ```
 
-To rebuild the **current 486 image**, run `bash scripts/build-stream-cut.sh elf-486-x87`; for an independent byte comparison follow the [reproduction steps](experiments/kernel-elf/text-cuts/README.md#rebuild-and-check). The commands below rebuild the earlier tagged release.
+To rebuild the [350 KiB offline profile](experiments/kernel-elf/elf-486-tinyuserspace/), run `bash scripts/build-stream-cut.sh elf-486-tinyuserspace`. To rebuild the connected Ash, Snake, DHCP, and HTTP workbench, run `bash scripts/build-stream-cut.sh elf-486-netdemo`. For an independent byte comparison of the earlier kernel cuts, follow the [reproduction steps](experiments/kernel-elf/text-cuts/README.md#rebuild-and-check). The commands below rebuild the earlier tagged release.
 
 A first build downloads about 210 MiB. Run these commands from the project root; the build itself needs no root privileges:
 

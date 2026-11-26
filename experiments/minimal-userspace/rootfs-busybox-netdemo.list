@@ -1,0 +1,7 @@
+file /etc/udhcpc.script udhcpc.script 0755 0 0
+slink /bin/udhcpc busybox 0777 0 0
+slink /bin/wget busybox 0777 0 0
+slink /bin/ifconfig busybox 0777 0 0
+slink /bin/route busybox 0777 0 0
+slink /bin/dmesg busybox 0777 0 0
+slink /bin/rx busybox 0777 0 0

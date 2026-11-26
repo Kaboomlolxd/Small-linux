@@ -1,0 +1,4 @@
+MiB	result
+1	fail: timed out waiting for serial prompt (4-second prompt limit)
+2	fail: timed out waiting for serial prompt (4-second prompt limit)
+3	pass: required pipeline, standalone /bin/ramapp, and ls/mkdir/rm/cp/mv/grep demo

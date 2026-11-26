@@ -1,2 +1,10 @@
-/dist/
+/dist/*
+!/dist/demo-video/
+/dist/demo-video/*
+!/dist/demo-video/record-demo.cmd
+!/dist/demo-video/record-terminal.cmd
+!/dist/demo-video/record-terminal.ps1
+!/dist/demo-video/record-showcase.cmd
+!/dist/demo-video/tiny-linux-showcase.mp4
+!/dist/demo-video/tiny-linux-workbench.mp4
 __pycache__/

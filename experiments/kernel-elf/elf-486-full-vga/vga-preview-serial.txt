@@ -1,0 +1,23 @@
+Tiny Linux workbench ready
+
+
+BusyBox v1.38.0 (2024-01-01 00:00:00 UTC) built-in shell (ash)
+
+# 
+# echo hello > /demo.txt
+# 
+# cat /demo.txt | wc -c
+6
+# 
+# cat /demo.txt
+hello
+# 
+# /bin/vgaretro plasma
+VGA_PLASMA_READY  /  320x200 direct-pixel plasma
+VGA_PLASMA_COMPLETE
+# 
+# /bin/vgaretro pong --demo
+VGA_PONG_READY  /  W and S move cyan; paddle hits return the ball; missed paddles concede a point
+VGA_PONG_SCORE player=0 cpu=0
+VGA_PONG_COMPLETE
+# 

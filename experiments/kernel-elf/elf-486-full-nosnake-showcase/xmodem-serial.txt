@@ -1,0 +1,5 @@
+
+PASS: XMODEM uploaded 13036 bytes from /mnt/c/Users/Kaboom/Desktop/Small linux/experiments/kernel-elf/elf-486-full-nosnake-showcase/upload-probe.elf; guest executed /tmp/upload-probe
+/tmp/upload-probe 
+[serial-upload] received static ELF executed successfully
+#
