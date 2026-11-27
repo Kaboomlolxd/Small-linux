@@ -1,0 +1,11 @@
+# Additions to the BusyBox demo allowlist for the cache probe.
+# munmap
+91
+# mlock
+150
+# sched_setaffinity and sched_getaffinity
+241
+242
+# clock_gettime32 and clock_gettime64
+265
+403

@@ -12,6 +12,8 @@ The release profiles are tested on specific virtual hardware. The UEFI edition h
 
 The separate **x86-64 cache lab** exercises working sets that span L1, L2, L3, and main memory. The **1.62 MiB** compressed USB image boots Linux and measures randomized and sequential reads, huge pages, and locked memory. The lab uses RAM. Its documentation includes a plan for a separate firmware experiment before DRAM initialization. [Download the cache lab](images/uefi-cache-lab/tiny-linux-uefi.img.gz) · [Measurements and plan](docs/cache-lab.md)
 
+The **401,920-byte i386 cache lab** adds the same working set sweeps, affinity, and memory locking to the offline BusyBox serial profile. It uses 4 KiB pages and keeps the usual shell and file commands. [Download the compact image](experiments/kernel-elf/elf-486-cache-lab/bzImage) · [Run the compact lab](docs/cache-lab.md#compact-i386-build)
+
 ## Choose a profile
 
 Each 32-bit QEMU profile is a separate, pinned build output under `experiments/kernel-elf/`. Size is the exact complete `bzImage` passed to QEMU, including its embedded initramfs. “Connected” means QEMU user networking with an emulated NE2000 PCI card.

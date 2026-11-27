@@ -25,6 +25,7 @@ full_demo=0
 showcase_demo=0
 vga_demo=0
 desktop_demo=0
+cache_lab=0
 case "$mode" in
     release-tuned|perf-t1|perf-tuned|perf-cut|both-cut) ;;
     elf-gc) elf_stage=1 ;;
@@ -46,7 +47,8 @@ case "$mode" in
     elf-486-serialsetup) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1 ;;
     elf-486-serialsetup-noedd) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1 ;;
     elf-486-tinyuserspace) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; tiny_userspace=1 ;;
-    elf-486-bbdemo) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1 ;;
+    elf-486-bbdemo|elf-486-cache-lab) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1
+        [[ $mode != elf-486-cache-lab ]] || cache_lab=1 ;;
     elf-486-ashdemo|elf-486-netdemo|elf-486-netdemo-nosnake|elf-486-full|elf-486-full-nosnake|elf-486-full-nosnake-showcase|elf-486-full-vga|elf-486-tiny-desktop) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1; ash_demo=1
         if [[ $mode != elf-486-ashdemo ]]; then net_demo=1; fi
         [[ $mode != elf-486-netdemo-nosnake && $mode != elf-486-full-nosnake && $mode != elf-486-full-nosnake-showcase && $mode != elf-486-full-vga && $mode != elf-486-tiny-desktop ]] || no_snake=1
@@ -219,8 +221,17 @@ if ((bb_demo)); then
             -ffile-prefix-map="$repo"=. -o "$t/ramapp.elf" \
             "$repo/experiments/minimal-userspace/ramapp.c"
         touch -d "@$SOURCE_DATE_EPOCH" "$t/ramapp.elf"
-        (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" \
-            "$repo/experiments/minimal-userspace/rootfs-busybox-demo.list" > kernel/rootfs.cpio)
+        rootfs_list="$repo/experiments/minimal-userspace/rootfs-busybox-demo.list"
+        if ((cache_lab)); then
+            "${CROSS_COMPILE}gcc" -std=c11 -Os -static -s -march=i486 -fno-pie -no-pie \
+                -Wall -Wextra -Werror -DCACHELAB_SMALL -Wl,--build-id=none \
+                -o "$t/cachelab.elf" "$repo/experiments/cache-lab/cachelab.c"
+            touch -d "@$SOURCE_DATE_EPOCH" "$t/cachelab.elf"
+            cp "$rootfs_list" "$t/cache-rootfs.list"
+            printf 'file /bin/cachelab cachelab.elf 0755 0 0\n' >> "$t/cache-rootfs.list"
+            rootfs_list="$t/cache-rootfs.list"
+        fi
+        (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" "$rootfs_list" > kernel/rootfs.cpio)
     fi
 fi
 if ((tiny_userspace)); then
@@ -250,10 +261,14 @@ if ((tiny486)); then
         syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486-netdemo.txt"
     elif [[ $mode == elf-486 || $mode == elf-486-norwx ]]; then
         syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486-base.txt"
-    elif [[ $mode == elf-486-bbdemo ]]; then
+    elif [[ $mode == elf-486-bbdemo ]] || ((cache_lab)); then
         syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486-bbdemo.txt"
     else
         syscall_allow="$repo/experiments/kernel-elf/syscall-keep-486.txt"
+    fi
+    if ((cache_lab)); then
+        cat "$syscall_allow" "$repo/experiments/kernel-elf/syscall-keep-486-cache-lab.extra" > "$t/cache-syscalls.txt"
+        syscall_allow="$t/cache-syscalls.txt"
     fi
     for name in 05-kexec-e820 06-drop-unused-firmware-map 07-disable-f00f-on-486 \
                 08-omit-intel-tlb-probe-for-486 10-omit-intel-init-for-486 \
@@ -315,6 +330,9 @@ if ((tiny486)); then
     fi
     if ((desktop_demo)); then
         cat "$repo/experiments/kernel-elf/kernel-486-desktop.fragment" >> "$t/kernel/kernel-486.fragment"
+    fi
+    if ((cache_lab)); then
+        printf 'CONFIG_COMPAT_32BIT_TIME=y\n' >> "$t/kernel/kernel-486.fragment"
     fi
     "$t/src/scripts/kconfig/merge_config.sh" -m -O "$t/kernel" \
         "$t/kernel/.config" "$t/kernel/kernel-486.fragment"
@@ -413,6 +431,16 @@ if [[ $mode != release-tuned ]]; then
     grep -Fxq 'CONFIG_INSTRUCTION_DECODER=y' "$t/kernel/.config"
 fi
 kmake -j"${JOBS:-$(nproc)}" bzImage
+if ((cache_lab)); then
+    for handler in munmap mlock sched_setaffinity sched_getaffinity clock_gettime32 clock_gettime; do
+        grep -Eq " __ia32_sys_${handler}$" "$t/kernel/System.map" || {
+            echo "Missing linked i386 cache lab syscall: $handler" >&2
+            exit 1
+        }
+    done
+    size=$(stat -c '%s' "$t/kernel/arch/x86/boot/bzImage")
+    ((size < 500000)) || { echo "Cache lab exceeds the 500,000-byte budget: $size" >&2; exit 1; }
+fi
 "${CROSS_COMPILE}objcopy" -R .comment -S "$t/kernel/vmlinux" "$t/ordinary.elf"
 mkdir -p "$out"
 python3 "$repo/scripts/measure-stream.py" "$t/kernel" "$t/ordinary.elf" > "$out/sizes.json"
@@ -450,6 +478,10 @@ if ((tiny486)); then
     cp "$t/kernel/kernel-486.fragment" "$out/kernel-486.fragment"
     cp "$xz_recipe" "$out/xz-486.args"
     cp "$syscall_allow" "$out/syscall-keep.txt"
+    if ((cache_lab)); then
+        cp "$t/cachelab.elf" "$out/cachelab.elf"
+        cp "$t/bb/.config" "$out/busybox.config"
+    fi
     if ((tiny_userspace)); then
         cp "$t/root/bin/tinybox" "$out/tinybox.elf"
         cp "$t/kernel/rootfs.cpio" "$out/rootfs.cpio"
@@ -497,7 +529,9 @@ else
     (cd "$out"; sha256sum bzImage > SHA256SUMS)
 fi
 if ((tiny486)); then
-    if ((desktop_demo)); then
+    if ((cache_lab)); then
+        : # This profile is built and inspected without starting QEMU.
+    elif ((desktop_demo)); then
         bash "$repo/scripts/build-desktop-games.sh" "$repo/dist/desktop-apps" > "$out/desktop-app-sizes.txt"
         python3 "$repo/scripts/desktop-smoke.py" "$out" --ram 6 --cpu 486 --apps "$repo/dist/desktop-apps" --log "$out/desktop-smoke.log" || exit $?
     elif ((ash_demo)); then
@@ -505,7 +539,7 @@ if ((tiny486)); then
     else
         python3 "$repo/scripts/smoke.py" "$out" --ram 4 --cpu 486 --log "$out/serial.txt" || exit $?
     fi
-    if ((noearlycon)) && ((!ash_demo)); then
+    if ((noearlycon && !ash_demo && !cache_lab)); then
         python3 "$repo/scripts/smoke.py" "$out" --ram 3 --cpu 486 --log "$out/serial-3MiB.txt" || exit $?
     fi
     if ((net_demo)) && ((!desktop_demo)); then
@@ -518,6 +552,7 @@ if ((tiny486)); then
         kernel-486.fragment sections.tsv function-sizes.tsv sizes.json \
         xz-486.args); \
         files+=(syscall-keep.txt); \
+        if [[ -f cachelab.elf ]]; then files+=(cachelab.elf busybox.config); fi; \
         [[ ! -f serial.txt ]] || files+=(serial.txt); \
         [[ ! -f full-demo-serial.txt ]] || files+=(full-demo-serial.txt); \
         [[ ! -f showcase-serial.txt ]] || files+=(showcase-serial.txt); \

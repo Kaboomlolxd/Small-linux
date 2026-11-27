@@ -11,6 +11,15 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef CACHELAB_SMALL
+#include <cpuid.h>
+#define LAB_CLOCK CLOCK_MONOTONIC
+#define LAB_USAGE "usage: cachelab [--quick] [--linear] [--lock] [--cpu NUM]\n"
+#else
+#define LAB_CLOCK CLOCK_MONOTONIC_RAW
+#define LAB_USAGE "usage: cachelab [--quick] [--linear] [--huge] [--lock] [--cpu NUM]\n"
+#endif
+
 enum { LINE_BYTES = 64, HUGE_BYTES = 2 * 1024 * 1024, SAMPLES = 5 };
 
 struct options {
@@ -53,6 +62,35 @@ static int bind_cpu(int requested)
     return requested;
 }
 
+#ifdef CACHELAB_SMALL
+static void print_cache_topology(int cpu)
+{
+    (void)cpu;
+    unsigned max_basic = __get_cpuid_max(0, NULL);
+    unsigned max_extended = __get_cpuid_max(0x80000000, NULL);
+    unsigned leaf = max_extended >= 0x8000001d ? 0x8000001d : 4;
+    bool printed = false;
+    if (leaf != 4 || max_basic >= 4) {
+        for (unsigned index = 0; index < 16; ++index) {
+            unsigned eax, ebx, ecx, edx;
+            __cpuid_count(leaf, index, eax, ebx, ecx, edx);
+            unsigned type = eax & 31;
+            if (!type || type > 3)
+                break;
+            unsigned line_bytes = (ebx & 4095) + 1;
+            unsigned partitions = ((ebx >> 12) & 1023) + 1;
+            unsigned ways = (ebx >> 22) + 1;
+            uint64_t bytes = (uint64_t)line_bytes * partitions * ways * ((uint64_t)ecx + 1);
+            const char *kind[] = { "", "Data", "Instruction", "Unified" };
+            printf("CACHELAB topology L%u %s %" PRIu64 "K source=CPUID\n",
+                   (eax >> 5) & 7, kind[type], bytes / 1024);
+            printed = true;
+        }
+    }
+    if (!printed)
+        puts("CACHELAB topology unavailable");
+}
+#else
 static bool cache_field(int cpu, int index, const char *field, char value[32])
 {
     char path[160];
@@ -85,14 +123,21 @@ static void print_cache_topology(int cpu)
     if (!printed)
         puts("CACHELAB topology unavailable");
 }
+#endif
 
 static struct line *allocate(size_t size, bool huge)
 {
+#ifdef CACHELAB_SMALL
+    (void)huge;
+    size_t request = size;
+#else
     size_t request = size + (huge ? HUGE_BYTES : 0);
+#endif
     char *mapping = mmap(NULL, request, PROT_READ | PROT_WRITE,
                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (mapping == MAP_FAILED)
         die("mmap");
+#ifndef CACHELAB_SMALL
     if (huge) {
         uintptr_t aligned = ((uintptr_t)mapping + HUGE_BYTES - 1) & ~(uintptr_t)(HUGE_BYTES - 1);
         size_t prefix = aligned - (uintptr_t)mapping;
@@ -107,11 +152,16 @@ static struct line *allocate(size_t size, bool huge)
     } else if (madvise(mapping, size, MADV_NOHUGEPAGE) < 0 && errno != EINVAL && errno != ENOSYS) {
         die("madvise MADV_NOHUGEPAGE");
     }
+#endif
     return (struct line *)mapping;
 }
 
 static long huge_kib_for_mapping(const struct line *mapping)
 {
+#ifdef CACHELAB_SMALL
+    (void)mapping;
+    return 0; /* The compact kernel uses base pages and has no THP. */
+#else
     FILE *file = fopen("/proc/self/smaps", "r");
     if (!file)
         return -1;
@@ -130,6 +180,7 @@ static long huge_kib_for_mapping(const struct line *mapping)
     }
     fclose(file);
     return kib;
+#endif
 }
 
 static uint32_t random_next(uint32_t *state)
@@ -171,7 +222,7 @@ static uint32_t chase(const struct line *lines, uint32_t position, unsigned step
 static uint64_t stamp(void)
 {
     struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC_RAW, &ts) < 0)
+    if (clock_gettime(LAB_CLOCK, &ts) < 0)
         die("clock_gettime");
     return (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec;
 }
@@ -196,6 +247,16 @@ static void measure(unsigned kib, const struct options *opts)
     if (steps < 4 * count)
         steps = 4 * count;
     uint32_t position = chase(lines, 0, 2 * count);
+#ifdef CACHELAB_SMALL
+    /* A 486 can have a tick based clock. Time enough loads to span several ticks. */
+    while (steps < 33554432) {
+        uint64_t start = stamp();
+        position = chase(lines, position, steps);
+        if (stamp() - start >= 20000000)
+            break;
+        steps *= 2;
+    }
+#endif
     uint64_t duration[SAMPLES];
     for (int i = 0; i < SAMPLES; ++i) {
         uint64_t start = stamp();
@@ -218,8 +279,10 @@ int main(int argc, char **argv)
             opts.quick = true;
         else if (strcmp(argv[i], "--linear") == 0)
             opts.linear = true;
+#ifndef CACHELAB_SMALL
         else if (strcmp(argv[i], "--huge") == 0)
             opts.huge = true;
+#endif
         else if (strcmp(argv[i], "--lock") == 0)
             opts.lock = true;
         else if (strcmp(argv[i], "--cpu") == 0 && i + 1 < argc) {
@@ -232,8 +295,7 @@ int main(int argc, char **argv)
             opts.cpu = (int)cpu;
         } else {
             bool help = strcmp(argv[i], "--help") == 0;
-            fputs("usage: cachelab [--quick] [--linear] [--huge] [--lock] [--cpu NUM]\n",
-                  help ? stdout : stderr);
+            fputs(LAB_USAGE, help ? stdout : stderr);
             return help ? EXIT_SUCCESS : EXIT_FAILURE;
         }
     }

@@ -1,6 +1,6 @@
 # Cache lab and the path to a boot without DRAM
 
-The cache lab is a separate x86-64 UEFI build of Tiny Serial Linux. It boots the same RAM desktop and adds a static `cachelab` program. The program can pin its thread and measure dependent memory loads over a range of working set sizes. It compares ordinary pages, transparent huge pages, predictable traversal, and locked RAM. This profile uses RAM throughout boot and at runtime.
+Tiny Serial Linux has an x86-64 UEFI cache lab and a [compact i386 serial build](#compact-i386-build). Both include a static `cachelab` program that pins a thread and measures dependent loads across working set sizes. The UEFI build also compares transparent huge pages. Both profiles use RAM throughout boot and at runtime.
 
 [Download the compressed USB image](../images/uefi-cache-lab/tiny-linux-uefi.img.gz) · [Standalone EFI executable](../images/uefi-cache-lab/EFI/BOOT/BOOTX64.EFI) · [Checksums](../images/uefi-cache-lab/SHA256SUMS)
 
@@ -32,9 +32,26 @@ With a prebuilt download, decompress the `.img.gz` before running the command. T
 
 Pass `--cpu NUM` to select a guest logical CPU. The default is the first CPU in the process's affinity mask. The runner optionally pins the corresponding QEMU vCPU thread within the Linux host. With WSL there is still a hypervisor underneath that host, and VM boot success does not verify bare metal or physical cache residency.
 
+## Compact i386 build
+
+The **401,920-byte** boot image is based on the **397,824-byte** offline BusyBox command demo. It keeps the serial shell, file commands, pipes, and bundled `ramapp` executable. The addition costs **4,096 bytes** in the complete image. The embedded XZ stream is **371,964 bytes**, and the standalone static i386 probe is **46,180 bytes**. [Boot image](../experiments/kernel-elf/elf-486-cache-lab/bzImage) · [Standalone probe](../experiments/kernel-elf/elf-486-cache-lab/cachelab.elf) · [Checksums](../experiments/kernel-elf/elf-486-cache-lab/SHA256SUMS)
+
+```sh
+qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 64M \
+  -nodefaults -nic none -display none -monitor none -serial stdio -no-reboot \
+  -kernel experiments/kernel-elf/elf-486-cache-lab/bzImage \
+  -append 'console=ttyS0,115200 rdinit=/bin/sh quiet'
+```
+
+At the guest prompt, run `cachelab --quick`, `cachelab --linear`, or `cachelab --quick --lock`. Run `cachelab` for the full 4 KiB to 32 MiB sweep. The command uses 64 MiB as a starting point for the full sweep. This build was compiled and inspected without boot or timing tests, so its RAM floor is unmeasured.
+
+The compact probe uses 4 KiB pages, reads cache geometry from CPUID when the CPU provides it, and lengthens short samples for the 486 kernel's clock. QEMU TCG timings describe the emulated workload. To measure physical caches, run the standalone probe on an x86 Linux host that can execute static i386 ELF binaries. The compact probe's `anon_huge_kib` column is always zero. Use the UEFI profile for the transparent huge page comparison.
+
+To rebuild, run `bash scripts/build-stream-cut.sh elf-486-cache-lab dist/elf-486-cache-lab` on Linux or WSL with the [project build tools](../README.md#build-from-source). The builder checks the linked affinity, memory locking, unmapping, and clock syscalls, then enforces a strict 500,000-byte image budget.
+
 ## Reading the results
 
-The probe builds a single cycle with one node per 64-byte cache line. Each read gives the address of the next read, limiting the hardware's ability to overlap independent requests. The probe initializes the mapping, warms it with two laps, and reports the median and best elapsed nanoseconds per load across five timed samples. Its `anon_huge_kib` column reads actual backing from `/proc/self/smaps`. A zero means the mapping has no anonymous huge pages at the time of sampling. A negative value means the backing information was unavailable.
+The probe builds a single cycle with one node per 64-byte slot. Each read gives the address of the next read, limiting the hardware's ability to overlap independent requests. The probe initializes the mapping, warms it with two laps, and reports the median and best elapsed nanoseconds per load across five timed samples. In the UEFI build, its `anon_huge_kib` column reads actual backing from `/proc/self/smaps`. A zero means the mapping has no anonymous huge pages at the time of sampling. A negative value means the backing information was unavailable.
 
 Compare the random sweeps first. Larger working sets tend to increase latency as they spill from L1 data cache into L2, then the last level cache, then memory. The CPU decides where individual lines live. Cache capacities reported by the guest are a guide, and measurements near a boundary mix hits and misses. Prefetching, translation misses, other cores, frequency changes, and virtualization can shift the curve. This probe measures data access latency. An instruction cache experiment would vary executable code footprint and use instruction-side counters separately.
 
