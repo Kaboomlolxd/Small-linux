@@ -4,11 +4,16 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifdef VGA_CONSOLE
+#define W 72
+#define H 18
+#else
 #define W 108
 #define H 32
+#endif
 #define TAU 6.2831853f
 
-static const int row_color[H] = {
+static const int row_color[24] = {
     196, 202, 208, 214, 220, 226, 46, 40, 34,
     39, 33, 27, 21, 57, 93, 129, 165, 201,
     199, 163, 127, 91, 55, 19

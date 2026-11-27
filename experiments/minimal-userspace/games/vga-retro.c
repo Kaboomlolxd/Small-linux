@@ -1,12 +1,14 @@
 /* A tiny direct-VGA demoscene plasma and serial-controlled pixel Pong. */
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/kd.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/io.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/select.h>
 #include <termios.h>
@@ -94,6 +96,42 @@ static void palette_pong(void)
         outb(colors[i][2], 0x3c9);
         outb(colors[i][3], 0x3c9);
     }
+}
+
+static void restore_text_mode(void)
+{
+    static const uint8_t seq[] = { 0x03, 0x00, 0x03, 0x00, 0x02 };
+    static const uint8_t crtc[] = {
+        0x5f, 0x4f, 0x50, 0x82, 0x55, 0x81, 0xbf, 0x1f,
+        0x00, 0x4f, 0x0d, 0x0e, 0x00, 0x00, 0x00, 0x50,
+        0x9c, 0x0e, 0x8f, 0x28, 0x1f, 0x96, 0xb9, 0xa3, 0xff
+    };
+    static const uint8_t gc[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x0e, 0x00, 0xff };
+    static const uint8_t ac[] = {
+        0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,
+        0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,
+        0x0c,0x00,0x0f,0x08,0x00
+    };
+    static const uint8_t rgb[16][3] = {
+        {0,0,0},{0,0,42},{0,42,0},{0,42,42},{42,0,0},{42,0,42},{42,21,0},{42,42,42},
+        {21,21,21},{21,21,63},{21,63,21},{21,63,63},{63,21,21},{63,21,63},{63,63,21},{63,63,63}
+    };
+    outb(0x67, 0x3c2);
+    for (unsigned i = 0; i < sizeof(seq); ++i) { outb((uint8_t)i,0x3c4); outb(seq[i],0x3c5); }
+    outb(0x11,0x3d4); outb(inb(0x3d5) & 0x7f,0x3d5);
+    for (unsigned i = 0; i < sizeof(crtc); ++i) { outb((uint8_t)i,0x3d4); outb(crtc[i],0x3d5); }
+    for (unsigned i = 0; i < sizeof(gc); ++i) { outb((uint8_t)i,0x3ce); outb(gc[i],0x3cf); }
+    for (unsigned i = 0; i < sizeof(ac); ++i) { (void)inb(0x3da); outb((uint8_t)i,0x3c0); outb(ac[i],0x3c0); }
+    (void)inb(0x3da); outb(0x20,0x3c0);
+    outb(0,0x3c8);
+    for (unsigned i = 0; i < 16; ++i) for (unsigned c = 0; c < 3; ++c) outb(rgb[i][c],0x3c9);
+    volatile uint16_t *text = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, memfd, 0xb8000);
+    if (text != MAP_FAILED) {
+        for (int i = 0; i < 80 * 25; ++i) text[i] = 0x0720;
+        (void)munmap((void *)text, 4096);
+    }
+    int tty = open("/dev/tty0", O_RDWR | O_NOCTTY);
+    if (tty >= 0) { (void)ioctl(tty, KDSETMODE, KD_TEXT); close(tty); }
 }
 
 static void plasma(void)
@@ -263,6 +301,7 @@ int main(int argc, char **argv)
     else if (argc > 1 && strcmp(argv[1], "pong") == 0)
         pong(argc > 2 && strcmp(argv[2], "--demo") == 0);
     else puts("usage: /bin/vgaretro plasma | pong [--demo]");
+    restore_text_mode();
     (void)munmap((void *)vga, 65536);
     close(memfd);
     return 0;

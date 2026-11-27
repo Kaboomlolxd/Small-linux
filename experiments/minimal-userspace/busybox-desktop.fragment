@@ -1,0 +1,2 @@
+# The VGA menu reads a single raw key with dd; BusyBox ash has no read -n.
+CONFIG_DD=y

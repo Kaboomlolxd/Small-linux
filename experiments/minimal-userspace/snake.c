@@ -4,7 +4,11 @@
 #include <termios.h>
 #include <unistd.h>
 
+#ifdef VGA_CONSOLE
+enum { WIDTH = 60, HEIGHT = 15, MAX_SNAKE = 200, TERMINAL_WIDTH = 80 };
+#else
 enum { WIDTH = 72, HEIGHT = 32, MAX_SNAKE = 200, TERMINAL_WIDTH = 112 };
+#endif
 struct point { int x, y; };
 
 static struct point snake[MAX_SNAKE];
@@ -22,7 +26,7 @@ static void draw(void)
     int indent = (TERMINAL_WIDTH - WIDTH) / 2;
     used += (size_t)snprintf(screen + used, sizeof(screen) - used,
         "\033[H%*s\033[1;36mMINI LINUX SNAKE\033[0m   \033[1;32mSCORE %02d\033[0m\r\n"
-        "%*sUse W A S D to move, Q to quit. Runs in the serial terminal.\r\n",
+        "%*sUse W A S D to move, Q to quit.\r\n",
         indent, "", score, indent, "");
     for (int y = 0; y < HEIGHT; ++y) {
         for (int i = 0; i < indent; ++i) screen[used++] = ' ';

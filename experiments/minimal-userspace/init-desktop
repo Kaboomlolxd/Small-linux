@@ -1,0 +1,17 @@
+#!/bin/sh
+PATH=/bin:/sbin
+export PATH TERM=linux
+mount -t proc proc /proc
+mount -t devpts devpts /dev/pts
+mkdir -p /apps /tmp/apps
+for arg in $(cat /proc/cmdline); do
+	case "$arg" in tinyapps=*) TINY_APP_URL=${arg#tinyapps=} ;; esac
+done
+export TINY_APP_URL
+echo "DESKTOP:APP_URL_$TINY_APP_URL" >/dev/ttyS0 2>/dev/null
+ifconfig eth0 up 2>/dev/null
+udhcpc -n -q -T 2 -t 3 -i eth0 -s /etc/udhcpc.script >/dev/null 2>&1
+status=$?
+echo "DESKTOP:DHCP_$status" >/dev/ttyS0 2>/dev/null
+echo TINY_DESKTOP_READY >/dev/ttyS0 2>/dev/null
+exec /bin/desktop </dev/tty0 >/dev/tty0 2>&1

@@ -24,6 +24,7 @@ no_snake=0
 full_demo=0
 showcase_demo=0
 vga_demo=0
+desktop_demo=0
 case "$mode" in
     release-tuned|perf-t1|perf-tuned|perf-cut|both-cut) ;;
     elf-gc) elf_stage=1 ;;
@@ -46,14 +47,18 @@ case "$mode" in
     elf-486-serialsetup-noedd) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1 ;;
     elf-486-tinyuserspace) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; tiny_userspace=1 ;;
     elf-486-bbdemo) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1 ;;
-    elf-486-ashdemo|elf-486-netdemo|elf-486-netdemo-nosnake|elf-486-full|elf-486-full-nosnake|elf-486-full-nosnake-showcase|elf-486-full-vga) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1; ash_demo=1
+    elf-486-ashdemo|elf-486-netdemo|elf-486-netdemo-nosnake|elf-486-full|elf-486-full-nosnake|elf-486-full-nosnake-showcase|elf-486-full-vga|elf-486-tiny-desktop) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1; ash_demo=1
         if [[ $mode != elf-486-ashdemo ]]; then net_demo=1; fi
-        [[ $mode != elf-486-netdemo-nosnake && $mode != elf-486-full-nosnake && $mode != elf-486-full-nosnake-showcase && $mode != elf-486-full-vga ]] || no_snake=1
-        [[ $mode != elf-486-full && $mode != elf-486-full-nosnake && $mode != elf-486-full-nosnake-showcase && $mode != elf-486-full-vga ]] || full_demo=1
+        [[ $mode != elf-486-netdemo-nosnake && $mode != elf-486-full-nosnake && $mode != elf-486-full-nosnake-showcase && $mode != elf-486-full-vga && $mode != elf-486-tiny-desktop ]] || no_snake=1
+        [[ $mode != elf-486-full && $mode != elf-486-full-nosnake && $mode != elf-486-full-nosnake-showcase && $mode != elf-486-full-vga && $mode != elf-486-tiny-desktop ]] || full_demo=1
         [[ $mode != elf-486-full-nosnake-showcase ]] || showcase_demo=1 ;;
     *) echo "Unknown experiment: $mode" >&2; exit 2 ;;
 esac
 [[ $mode != elf-486-full-vga ]] || { vga_demo=1; showcase_demo=1; }
+[[ $mode != elf-486-tiny-desktop ]] || { vga_demo=1; showcase_demo=1; desktop_demo=1; }
+# Linux's VGA text console needs the BIOS video mode record; keep the setup
+# code in this profile even though the serial and text-only profiles omit it.
+[[ $mode != elf-486-tiny-desktop ]] || no_setup_video=0
 [[ $mode == elf-486-norwx || $mode == elf-486-min ]] && no_strict_rwx=1
 [[ $mode != elf-486-noearlycon && $text_stage == 0 ]] || noearlycon=1
 if ((tiny486)); then
@@ -130,6 +135,9 @@ if ((bb_demo)); then
             sed -i '/^CONFIG_FEATURE_WGET_TIMEOUT=y$/d' "$t/bb/demo.fragment"
             cat "$repo/experiments/minimal-userspace/busybox-showcase.fragment" >> "$t/bb/demo.fragment"
         fi
+        if ((desktop_demo)); then
+            cat "$repo/experiments/minimal-userspace/busybox-desktop.fragment" >> "$t/bb/demo.fragment"
+        fi
     else
         cp "$repo/config/hush.config" "$t/bb/hush.fragment"
         cp "$repo/experiments/minimal-userspace/busybox-demo.fragment" "$t/bb/demo.fragment"
@@ -159,8 +167,13 @@ if ((bb_demo)); then
     touch -d "@$SOURCE_DATE_EPOCH" "$t/busybox.elf"
     cc -O2 "$t/src/usr/gen_init_cpio.c" -o "$t/gen_init_cpio"
     if ((ash_demo)); then
-        cp "$repo/experiments/minimal-userspace/init-netdemo" "$t/init-netdemo"
-        cp "$repo/experiments/minimal-userspace/rootfs-busybox-ashdemo.list" "$t/demo.list"
+        if ((desktop_demo)); then
+            cp "$repo/experiments/minimal-userspace/init-desktop" "$t/init-netdemo"
+            cp "$repo/experiments/minimal-userspace/rootfs-busybox-ashdemo.list" "$t/demo.list"
+        else
+            cp "$repo/experiments/minimal-userspace/init-netdemo" "$t/init-netdemo"
+            cp "$repo/experiments/minimal-userspace/rootfs-busybox-ashdemo.list" "$t/demo.list"
+        fi
         if ((net_demo)); then
             cp "$repo/experiments/minimal-userspace/udhcpc.script" "$t/udhcpc.script"
             touch -d "@$SOURCE_DATE_EPOCH" "$t/udhcpc.script"
@@ -172,6 +185,11 @@ if ((bb_demo)); then
                 "$repo/experiments/minimal-userspace/games/vga-retro.c" -lm
             touch -d "@$SOURCE_DATE_EPOCH" "$t/vgaretro.elf"
             cat "$repo/experiments/minimal-userspace/rootfs-busybox-vga.list" >> "$t/demo.list"
+        fi
+        if ((desktop_demo)); then
+            cp "$repo/experiments/minimal-userspace/tiny-desktop" "$t/tiny-desktop"
+            touch -d "@$SOURCE_DATE_EPOCH" "$t/tiny-desktop"
+            cat "$repo/experiments/minimal-userspace/rootfs-busybox-desktop.list" >> "$t/demo.list"
         fi
         if ((full_demo)); then
             cat "$repo/experiments/minimal-userspace/rootfs-busybox-full.list" >> "$t/demo.list"
@@ -295,6 +313,9 @@ if ((tiny486)); then
     if ((vga_demo)); then
         cat "$repo/experiments/kernel-elf/kernel-486-vga.fragment" >> "$t/kernel/kernel-486.fragment"
     fi
+    if ((desktop_demo)); then
+        cat "$repo/experiments/kernel-elf/kernel-486-desktop.fragment" >> "$t/kernel/kernel-486.fragment"
+    fi
     "$t/src/scripts/kconfig/merge_config.sh" -m -O "$t/kernel" \
         "$t/kernel/.config" "$t/kernel/kernel-486.fragment"
     if ((net_demo)); then
@@ -359,6 +380,11 @@ if ((vga_demo)); then
     grep -Fxq 'CONFIG_X86_IOPL_IOPERM=y' "$t/kernel/.config"
     grep -Fxq 'CONFIG_DEVMEM=y' "$t/kernel/.config"
 fi
+    if ((desktop_demo)); then
+        for symbol in INPUT INPUT_KEYBOARD KEYBOARD_ATKBD SERIO SERIO_I8042 VT VT_CONSOLE VGA_CONSOLE; do
+            grep -Fxq "CONFIG_${symbol}=y" "$t/kernel/.config"
+        done
+    fi
 if ((elf_stage)); then
     grep -Fxq 'CONFIG_X86_TINY_GC=y' "$t/kernel/.config"
     grep -Fxq 'CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y' "$t/kernel/.config"
@@ -448,6 +474,10 @@ if ((tiny486)); then
                 touch "$out/showcase.profile"
                 cp "$repo/experiments/minimal-userspace/busybox-showcase.fragment" "$out/busybox-showcase.fragment"
             fi
+            if ((desktop_demo)); then
+                touch "$out/desktop.profile"
+                cp "$repo/experiments/minimal-userspace/tiny-desktop" "$out/tiny-desktop"
+            fi
         else
             cp "$t/ramapp.elf" "$out/ramapp.elf"
             cp "$repo/experiments/minimal-userspace/busybox-demo.fragment" "$out/busybox-demo.fragment"
@@ -467,7 +497,10 @@ else
     (cd "$out"; sha256sum bzImage > SHA256SUMS)
 fi
 if ((tiny486)); then
-    if ((ash_demo)); then
+    if ((desktop_demo)); then
+        bash "$repo/scripts/build-desktop-games.sh" "$repo/dist/desktop-apps" > "$out/desktop-app-sizes.txt"
+        python3 "$repo/scripts/desktop-smoke.py" "$out" --ram 6 --cpu 486 --apps "$repo/dist/desktop-apps" --log "$out/desktop-smoke.log" || exit $?
+    elif ((ash_demo)); then
         python3 "$repo/scripts/smoke.py" "$out" --ram 16 --cpu 486 --full-demo --log "$out/full-demo-serial.txt" || exit $?
     else
         python3 "$repo/scripts/smoke.py" "$out" --ram 4 --cpu 486 --log "$out/serial.txt" || exit $?
@@ -475,7 +508,7 @@ if ((tiny486)); then
     if ((noearlycon)) && ((!ash_demo)); then
         python3 "$repo/scripts/smoke.py" "$out" --ram 3 --cpu 486 --log "$out/serial-3MiB.txt" || exit $?
     fi
-    if ((net_demo)); then
+    if ((net_demo)) && ((!desktop_demo)); then
         python3 "$repo/scripts/ram-sweep.py" "$out" --max 8 --jobs 1 --timeout 5 \
             --cpu 486 --full-demo > "$out/ram-full-demo.tsv" || exit $?
         python3 "$repo/scripts/xmodem-smoke.py" "$out" "$out/upload-probe.elf" --ram 6 --cpu 486 \
@@ -502,6 +535,12 @@ if ((tiny486)); then
         [[ ! -f upload-probe.elf ]] || files+=(upload-probe.elf); \
         [[ ! -f vgaretro.elf ]] || files+=(vgaretro.elf); \
         [[ ! -f vga.profile ]] || files+=(vga.profile); \
+        [[ ! -f desktop.profile ]] || files+=(desktop.profile); \
+        [[ ! -f desktop-smoke.log ]] || files+=(desktop-smoke.log); \
+        [[ ! -f desktop-app-sizes.txt ]] || files+=(desktop-app-sizes.txt); \
+        [[ ! -f desktop-ram.tsv ]] || files+=(desktop-ram.tsv); \
+        [[ ! -f tiny-desktop ]] || files+=(tiny-desktop); \
+        [[ ! -f desktop-preview.png ]] || files+=(desktop-preview.png); \
         [[ ! -f xmodem-serial.txt ]] || files+=(xmodem-serial.txt); \
         [[ ! -f validation.txt ]] || files+=(validation.txt); \
         sha256sum "${files[@]}" > SHA256SUMS)

@@ -12,8 +12,24 @@ The profile folders are retained side by side and can be rebuilt independently w
 | [Connected with Snake](elf-486-netdemo/) | **905,728** (884.5 KiB) | 6 MiB | Same network/upload tools plus Snake | `bash scripts/build-stream-cut.sh elf-486-netdemo` |
 | [Full connected workbench](elf-486-full/) | **942,592** (920.5 KiB) | 6 MiB | Adds `vi`, `less`, `ip`, `top`, `tar`, `gzip`, and `gunzip` | `bash scripts/build-stream-cut.sh elf-486-full` |
 | [VGA pixel showcase](elf-486-full-vga/) | **950,784** (928.5 KiB) | 6 MiB | Adds direct VGA plasma and pixel Pong | `bash scripts/build-stream-cut.sh elf-486-full-vga` |
+| [Tabbed VGA desktop](elf-486-tiny-desktop/) | **1,036,800** (1012.5 KiB) | 6 MiB | Keyboard tabs, RAM app downloads, text and pixel demos in one VGA window | `bash scripts/build-stream-cut.sh elf-486-tiny-desktop` |
 
 The standard profiles remain available side by side, along with separate recording and VGA builds; selecting a mode writes only to its matching output folder. The full image is **105,984 bytes below 1 MiB** and passes its shell, filesystem, tar/gzip, `ip`, DHCP, HTTP fixture, Snake, and XMODEM upload checks. Its recorded RAM sweep fails at 1–5 MiB and passes at 6–8 MiB. See the [full-profile transcript](elf-486-full/full-demo-serial.txt), [RAM sweep](elf-486-full/ram-full-demo.tsv), [XMODEM transcript](elf-486-full/xmodem-serial.txt), and [checksums](elf-486-full/SHA256SUMS).
+
+## Tabbed VGA desktop
+
+This separate profile keeps the BIOS video setup code so Linux can initialize its VGA text console. A small BusyBox Ash menu provides Home, Apps, Files, Network, and Terminal panels on one 80×25 display. QEMU's standard VGA adapter is used for the screen and its PS/2 keyboard for input. This remains a VT-based text interface; there is no X server, Wayland compositor, mouse support, or overlapping window manager.
+
+It measures **1,036,800 bytes** total: 1,001,444 bytes of XZ stream inside the kernel plus the remaining boot wrapper. The initramfs is embedded and counted once. The clean-boot test at 6 MiB RAM gets DHCP, downloads four static i386 demos from a local host HTTP server into RAM, launches downloaded 2048, then runs plasma and Pong through the VGA adapter and verifies each returns to the menu. QEMU uses no disk. Downloaded Snake, Matrix, 2048, and Donut are ordinary executables, not bundled in the boot image.
+
+Measured RAM attempts: 4 and 5 MiB fail before reaching the desktop; 6 MiB passes the complete download, game, and graphics-app check. The [RAM record](elf-486-tiny-desktop/desktop-ram.tsv) preserves the observed results. To rebuild and open the display, run:
+
+~~~
+bash scripts/build-stream-cut.sh elf-486-tiny-desktop
+python3 scripts/launch-desktop.py
+~~~
+
+The build creates the separate app assets under `dist/desktop-apps`; the [preview](elf-486-tiny-desktop/desktop-preview.png), [size report](elf-486-tiny-desktop/sizes.json), [RAM record](elf-486-tiny-desktop/desktop-ram.tsv), [resolved configs](elf-486-tiny-desktop/kernel.config), and [smoke transcript](elf-486-tiny-desktop/desktop-smoke.log) accompany the image.
 
 This report continues the measured Linux 6.1.192 / BusyBox 1.38.0 serial workbench. The original working build and prior kernel cuts are preserved. Every retained profile is built from pinned inputs. The smallest profile uses an alternate compact userspace; the connected workbench uses BusyBox Ash and its command applets.
 

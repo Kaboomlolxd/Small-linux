@@ -4,7 +4,12 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { TERMINAL_WIDTH = 112, CELL_WIDTH = 12, BOARD_WIDTH = 4 * 13 + 1 };
+#ifdef VGA_CONSOLE
+enum { TERMINAL_WIDTH = 80, CELL_WIDTH = 8, CELL_HEIGHT = 3 };
+#else
+enum { TERMINAL_WIDTH = 112, CELL_WIDTH = 12, CELL_HEIGHT = 5 };
+#endif
+enum { BOARD_WIDTH = 4 * (CELL_WIDTH + 1) + 1 };
 
 static unsigned int grid[4][4];
 static unsigned int rng = 0x4862048u;
@@ -12,12 +17,16 @@ static unsigned long score;
 
 static void border(int indent)
 {
-    printf("%*s+------------+------------+------------+------------+\n", indent, "");
+	printf("%*s+", indent, "");
+	for (int c = 0; c < 4; ++c) printf("%.*s+", CELL_WIDTH, "------------");
+	putchar('\n');
 }
 
 static void blank_row(int indent)
 {
-    printf("%*s|            |            |            |            |\n", indent, "");
+	printf("%*s", indent, "");
+	for (int c = 0; c < 4; ++c) printf("|%*s", CELL_WIDTH, "");
+	puts("|");
 }
 
 static unsigned int random_u32(void)
@@ -44,11 +53,11 @@ static void draw(int demo)
            demo ? "TINY2048 DEMO" : "TINY2048", score);
     border(indent);
     for (r = 0; r < 4; ++r) {
-        for (int row = 0; row < 5; ++row) {
+        for (int row = 0; row < CELL_HEIGHT; ++row) {
             printf("%*s|", indent, "");
             for (c = 0; c < 4; ++c) {
-                if (row == 2 && grid[r][c]) printf("\033[1;33m%12u\033[0m|", grid[r][c]);
-                else printf("%12s|", "");
+                if (row == CELL_HEIGHT / 2 && grid[r][c]) printf("\033[1;33m%*u\033[0m|", CELL_WIDTH, grid[r][c]);
+                else printf("%*s|", CELL_WIDTH, "");
             }
             puts("");
         }
@@ -64,11 +73,10 @@ static void draw_blank_board(void)
     int r, indent = (TERMINAL_WIDTH - BOARD_WIDTH) / 2;
     printf("\033[H%*s\033[1;36mTINY2048 DEMO\033[0m  score %lu\n", indent, "", score);
     for (r = 0; r < 4; ++r) {
-        for (int row = 0; row < 5; ++row) blank_row(indent);
+        for (int row = 0; row < CELL_HEIGHT; ++row) blank_row(indent);
         border(indent);
     }
-    printf("\033[2;1H%*s+------------+------------+------------+------------+\n", indent, "");
-    printf("%*s\033[32mSliding tiles...\033[0m\n", indent, "");
+    printf("\033[20;1H%*s\033[32mSliding tiles...\033[0m", indent, "");
 }
 
 static int digits(unsigned int value)
@@ -112,15 +120,15 @@ static void animate_tiles(char d, unsigned int before[4][4])
     for (frame = 0; frame < frames; ++frame) {
         int r, c;
         draw_blank_board();
-        printf("\033[34;%dH\033[2K\033[1;36mSLIDE %c\033[0m", indent + 1, d - 'a' + 'A');
+        printf("\033[20;1H\033[2K\033[1;36mSLIDE %c\033[0m", d - 'a' + 'A');
         for (r = 0; r < 4; ++r) for (c = 0; c < 4; ++c) {
             unsigned int value = before[r][c];
             int dr, dc, y, x;
             if (!value) continue;
             dr = target_r[r][c]; dc = target_c[r][c];
-            y = 5 + r * 6 + ((dr - r) * 6 * frame) / (frames - 1);
-            x = indent + 2 + c * 13 + CELL_WIDTH - digits(value)
-                + ((dc - c) * 13 * frame) / (frames - 1);
+            y = 3 + r * (CELL_HEIGHT + 1) + ((dr - r) * (CELL_HEIGHT + 1) * frame) / (frames - 1);
+            x = indent + 2 + c * (CELL_WIDTH + 1) + CELL_WIDTH - digits(value)
+                + ((dc - c) * (CELL_WIDTH + 1) * frame) / (frames - 1);
             printf("\033[%d;%dH\033[30;43m%u\033[0m", y, x, value);
         }
         fflush(stdout);

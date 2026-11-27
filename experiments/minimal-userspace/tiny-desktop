@@ -1,0 +1,128 @@
+#!/bin/sh
+PATH=/bin:/sbin
+export PATH TERM=linux
+RED='\033[1;31m'; CYAN='\033[1;36m'; GREEN='\033[1;32m'
+YELLOW='\033[1;33m'; DIM='\033[2m'; RESET='\033[0m'
+saylog() { echo "DESKTOP:$*" >/dev/ttyS0 2>/dev/null; }
+frame() {
+	printf '\033[2J\033[H\033[?25h'
+	printf "${CYAN}+------------------------------------------------------------------------------+${RESET}\n"
+	printf "${CYAN}|${RESET} ${GREEN}TINY LINUX${RESET}   ${DIM}486 RAM DESKTOP${RESET}                                             ${CYAN}|${RESET}\n"
+	printf "${CYAN}+------------------------------------------------------------------------------+${RESET}\n"
+	printf "${CYAN}|${RESET} ${active} ${CYAN}|${RESET} ${DIM}1 Home   2 Apps   3 Files   4 Network   5 Terminal${RESET}           ${CYAN}|${RESET}\n"
+	printf "${CYAN}+------------------------------------------------------------------------------+${RESET}\n"
+}
+tailframe() {
+	printf "${CYAN}+------------------------------------------------------------------------------+${RESET}\n"
+	printf "${CYAN}|${RESET} ${DIM}Choose a tab number. Apps launch in this display.${RESET}                        ${CYAN}|${RESET}\n"
+	printf "${CYAN}+------------------------------------------------------------------------------+${RESET}\n"
+}
+apps() {
+	printf "  ${GREEN}INSTALLED / RAM APPS${RESET}\n\n"
+	[ ! -x /apps/snake.elf ] || printf "  1  Snake         ${DIM}standalone i386 app${RESET}\n"
+	[ ! -x /apps/matrix.elf ] || printf "  2  Matrix rain   ${DIM}terminal animation${RESET}\n"
+	[ ! -x /apps/mini2048.elf ] || printf "  3  2048          ${DIM}tile game${RESET}\n"
+	[ ! -x /apps/donut.elf ] || printf "  4  Donut         ${DIM}ASCII animation${RESET}\n"
+	printf "  5  Plasma        ${DIM}VGA pixels${RESET}\n  6  Pong          ${DIM}VGA game${RESET}\n"
+	printf "\n  Press 1-6 to launch an app. Press D to fetch the terminal demos.\n"
+	printf "\n  ${YELLOW}D${RESET}  Download demo apps into RAM and add them to this list\n"
+	printf "  ${DIM}Downloaded programs are ordinary static i386 ELF files.${RESET}\n"
+}
+download_apps() {
+	if [ -z "$TINY_APP_URL" ]; then
+		saylog DOWNLOAD_NO_URL
+		printf "\n${YELLOW}No demo server was supplied.${RESET}\n"
+		printf "Start with scripts/launch-desktop.py to enable one-key downloads.\n"
+		return
+	fi
+	saylog DOWNLOAD_STARTED
+	mkdir -p /apps
+	failed=0
+	for name in snake matrix mini2048 donut; do
+		printf "  Fetching %-10s " "$name"
+		if wget -q -O "/apps/$name.elf" "$TINY_APP_URL/$name.elf"; then
+			chmod +x "/apps/$name.elf"; printf "${GREEN}ready${RESET}\n"; saylog "FETCH_${name}_OK"
+		else rm -f "/apps/$name.elf"; printf "${RED}failed${RESET}\n"; saylog "FETCH_${name}_FAILED"; failed=1; fi
+	done
+	if [ "$failed" = 0 ]; then saylog DOWNLOAD_COMPLETE; fi
+}
+launch_app() {
+	case "$1" in
+		1) [ ! -x /apps/snake.elf ] || /apps/snake.elf ;;
+		2) [ ! -x /apps/matrix.elf ] || /apps/matrix.elf ;;
+		3) [ ! -x /apps/mini2048.elf ] || /apps/mini2048.elf --demo ;;
+		4) [ ! -x /apps/donut.elf ] || /apps/donut.elf ;;
+		5) /bin/vgaretro plasma ;;
+		6) /bin/vgaretro pong ;;
+		*) return ;;
+	esac
+	stty sane 2>/dev/null
+	printf '\033[0m\033[?25h'
+	saylog APP_RETURNED
+	printf '\n  ${DIM}App closed. Press any key to return to Apps.${RESET}'
+	stty -echo -icanon min 1 time 0 2>/dev/null
+	_key=$(dd bs=1 count=1 2>/dev/null)
+	stty sane 2>/dev/null
+}
+draw_home() {
+	printf "  ${GREEN}A disposable Linux workbench${RESET}\n\n"
+	printf "  Linux:  "; uname -r
+	printf "  Memory: "; free -h | sed -n '2p'
+	printf "  Files:  RAM only; everything resets at power off.\n\n"
+	printf "  Open a tab with ${CYAN}1-5${RESET}. Visit ${CYAN}Apps${RESET}, then press ${YELLOW}D${RESET} to fetch\n"
+	printf "  Snake, Matrix, 2048 and Donut into RAM. They appear in the app list.\n\n"
+	printf "  Built-in graphics: ${YELLOW}Plasma${RESET} and ${YELLOW}Pong${RESET}. Both draw in this window.\n"
+}
+draw_files() {
+	printf "  ${GREEN}RAM FILES${RESET}\n\n  /apps\n"
+	ls -1 /apps 2>/dev/null | sed 's/^/    /'
+	printf "\n  /tmp\n"
+	ls -1 /tmp 2>/dev/null | sed 's/^/    /'
+}
+draw_network() {
+	printf "  ${GREEN}NETWORK${RESET}\n\n"
+	ifconfig eth0 2>/dev/null || printf "  Network is unavailable.\n"
+	printf "\n  Demo downloads use the host-side HTTP helper; all files land in RAM.\n"
+}
+active=HOME
+saylog READY
+while :; do
+	frame
+	case "$active" in
+		HOME) draw_home ;;
+		APPS) apps ;;
+		FILES) draw_files ;;
+		NETWORK) draw_network ;;
+		TERMINAL)
+			printf "  ${GREEN}SHELL${RESET}\n\n  Type 'exit' to return to the desktop.\n\n"
+			tailframe
+			stty sane 2>/dev/null
+			/bin/sh -i
+			stty sane 2>/dev/null
+			;;
+	esac
+	tailframe
+	printf "\n  ${CYAN}tiny@ram${RESET}  ${DIM}tab:${active}${RESET}  ${YELLOW}key>${RESET} "
+	stty -echo -icanon min 1 time 0 2>/dev/null
+	key=$(dd bs=1 count=1 2>/dev/null)
+	stty sane 2>/dev/null
+	[ -z "$key" ] || saylog "KEY_$key"
+	case "$key" in
+		[1-5])
+			if [ "$active" = APPS ]; then launch_app "$key"
+			else
+				case "$key" in
+					1) active=HOME ;; 2) active=APPS ;; 3) active=FILES ;;
+					4) active=NETWORK ;; 5) active=TERMINAL ;;
+				esac
+			fi ;;
+		6) [ "$active" != APPS ] || launch_app "$key" ;;
+		h|H) active=HOME ;;
+		a|A) active=APPS ;;
+		f|F) active=FILES ;;
+		n|N) active=NETWORK ;;
+		t|T) active=TERMINAL ;;
+		d|D) [ "$active" != APPS ] || download_apps ;;
+		x|X) printf '\033[2J\033[H'; poweroff -f ;;
+		esac
+done

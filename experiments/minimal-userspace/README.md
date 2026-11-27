@@ -29,6 +29,12 @@ For this command-rich workbench, keep BusyBox Ash. Dash is a shell; BusyBox supp
 
 The connected profile uses size-optimized BusyBox Ash in the same static multicall ELF as its applets. It disables job control, aliases, and other optional shell polish, and keeps a small pager (`more`) instead of `less`. It also includes BusyBox `rx` for XMODEM file transfer. The measured [connected profile](../kernel-elf/elf-486-netdemo/) is 905,728 bytes with Snake and 901,632 bytes without it. Both profiles pass the full network demo and a host-to-guest static ELF upload at 6 MiB RAM. It is a useful minimal Unix-style terminal, not a complete POSIX distribution: many optional utilities and dynamic linking are absent.
 
+## Is mksh worth adding?
+
+Not as an unmeasured extra executable. A stripped static mksh around 400 KiB would be larger than the current complete BusyBox ELF in the connected profile, and BusyBox would still be needed for file tools, networking, and system commands. Turning off BusyBox Ash would recover some space, but the net increase in the initramfs and compressed boot image has not been measured. mksh is attractive if Korn-shell features, job control, and a richer interactive command line are the goal. The current Ash build deliberately disables line editing, history, tab completion, and job control, so it is not yet a fair comparison against a configured interactive mksh.
+
+For this size target, the next trial should first enable BusyBox's built-in line editing, history, tab completion, and Ash job control in a separate connected profile. Those features keep the commands in the same multicall binary and should cost much less than adding a second shell, while addressing the most visible interactive gaps. Then a matched static i386 mksh build can be compared against that profile by both BusyBox ELF size and complete `bzImage` size. Until that comparison exists, retain Ash for the 900 KiB profile and treat mksh as a measured experiment rather than a size win.
+
 ## Rebuild and run
 
 From the repository root in Fedora WSL with the verified cache and QEMU installed:

@@ -12,8 +12,13 @@ Each profile is a separate, pinned build output under `experiments/kernel-elf/`.
 | [Connected with Snake](experiments/kernel-elf/elf-486-netdemo/) | **905,728 B** (884.5 KiB) | Yes / Yes | 6 MiB | `bash scripts/build-stream-cut.sh elf-486-netdemo` |
 | [Full connected workbench](experiments/kernel-elf/elf-486-full/) | **942,592 B** (920.5 KiB) | Yes / Yes | 6 MiB | `bash scripts/build-stream-cut.sh elf-486-full` |
 | [VGA pixel showcase](experiments/kernel-elf/elf-486-full-vga/) | **950,784 B** (928.5 KiB) | Yes / No | 6 MiB | `bash scripts/build-stream-cut.sh elf-486-full-vga` |
+| [Tabbed VGA desktop](experiments/kernel-elf/elf-486-tiny-desktop/) | **1,036,800 B** (1012.5 KiB) | Yes / Apps on demand | 6 MiB | `bash scripts/build-stream-cut.sh elf-486-tiny-desktop` |
 
-The 336,384-byte image is the 350 KiB stretch-goal build. The 397,824-byte profile adds a conventional BusyBox shell and command set. Connected variants add DHCP, HTTP, and serial ELF upload; the full profile also adds a pager, editor, process monitor, `ip`, and archive/compression tools. The full profile passes its complete clean-boot demo and serial upload at 6 MiB RAM. See the [profile measurements and notes](experiments/kernel-elf/README.md#profile-catalog).
+These releases form four steps: the **336,384-byte** tiny shell, the **397,824-byte** offline BusyBox command set, the **900–951 KiB** terminal workbenches, and a **1,036,800-byte** tabbed VGA desktop. Each image is self-contained and RAM-only; the desktop's four terminal games are downloaded on demand and aren't counted in its boot payload. The full profile passes its clean-boot demo and serial upload at 6 MiB RAM. See the [profile measurements and notes](experiments/kernel-elf/README.md#profile-catalog).
+
+The 900–951 KiB tier is still a terminal system: the default options are the 901,632-byte no-Snake network profile, the 905,728-byte Snake profile, or the 942,592-byte fuller command set. The 950,784-byte VGA showcase is an optional QEMU graphics experiment. The desktop is a separate text-mode tab interface using Linux's VGA console; it is not X11 or Wayland and has no mouse-driven window manager.
+
+QEMU emulates the 486 CPU and standard VGA card so the demo has a predictable target. Linux itself runs directly on a compatible real 32-bit x86 CPU; CPU emulation is not required on physical hardware. This particular image is tested as a QEMU guest and is not a general PC installer: its boot path and legacy VGA mode target BIOS-era hardware, and it lacks the drivers and setup needed for broad UEFI, modern GPU, storage-controller, USB, and Wi-Fi support. Adding those drivers would increase the kernel. The included plasma and Pong programs use legacy VGA ports and framebuffer memory, not a 3D GPU API.
 
 The smallest offline image is [336,384 bytes](experiments/kernel-elf/elf-486-tinyuserspace/bzImage) (328.5 KiB). It reaches a serial shell at 3 MiB RAM and passes the required real redirection and pipe demo. This remains the 350 KiB stretch-goal build.
 
@@ -43,7 +48,22 @@ The [full edited showcase](dist/demo-video/tiny-linux-showcase.mp4) is a 147.8-s
 
 The [VGA profile](experiments/kernel-elf/elf-486-full-vga/) measures **950,784 bytes** (928.5 KiB) and passes its clean-boot test at **6 MiB RAM**. It adds a 29,792-byte static i386 executable to the full workbench initramfs. `/bin/vgaretro plasma` draws a 320x200, 256-color plasma directly through standard VGA mode 13h; `/bin/vgaretro pong --demo` draws pixel Pong. The smoke test explicitly enables `-vga std` because `-nodefaults` suppresses the default VGA device.
 
-The test confirmed the four-apple Snake route and wall crash, both pixel programs, the shell workflow, downloaded terminal games, and serial ELF upload. The guest has no virtual disk. The profile's RAM sweep fails at 1–5 MiB and passes at 6–8 MiB. `--show-vga` opens the graphical QEMU adapter if the installed QEMU has a GUI backend; this machine's WSL QEMU only provides the `none` backend, so the graphics were verified with serial completion markers but could not be shown in a VGA window here.
+The test confirmed the four-apple Snake route and wall crash, both pixel programs, the shell workflow, downloaded terminal games, and serial ELF upload. The guest has no virtual disk. The profile's RAM sweep fails at 1–5 MiB and passes at 6–8 MiB. Its smoke test checks the VGA programs through completion markers; the tabbed desktop profile below provides a GTK-visible VGA window for interactive use.
+
+## Tabbed VGA desktop
+
+The [desktop profile](experiments/kernel-elf/elf-486-tiny-desktop/) boots into a keyboard-operated VGA text screen with Home, Apps, Files, Network, and Terminal tabs. The tabs are full-screen panels on Linux's virtual console, not overlapping graphical windows. Plasma and Pong draw pixels on the same VGA adapter; Snake, Matrix rain, 2048, and the ASCII donut are separate static i386 programs fetched from a host-side HTTP helper into `/apps` in RAM. Nothing is saved to a virtual disk, and downloads disappear at shutdown.
+
+Build and launch it from Fedora WSL with QEMU's GTK display backend:
+
+```sh
+bash scripts/build-stream-cut.sh elf-486-tiny-desktop
+python3 scripts/launch-desktop.py
+```
+
+The launcher serves the separate files in `dist/desktop-apps`, then opens one QEMU VGA window with the emulated NE2000 network adapter. From Home, press **2** for Apps and **D** to download the four games; press **1–6** to run an app and any key to return. **1–5** switch tabs from Home, and **X** powers off. The host-built demo programs are outside the image; their combined size is 147,216 bytes.
+
+The desktop image is **1,036,800 bytes**, with a **1,001,444-byte XZ stream** inside the kernel. Its embedded initramfs is counted once. It passed the complete clean-boot check at **6 MiB RAM**; 4 and 5 MiB did not reach the desktop. The build smoke test uses a headless VGA device and QMP key input, so it can run without opening a window. The [captured Apps screen](experiments/kernel-elf/elf-486-tiny-desktop/desktop-preview.png) shows the downloaded apps in the live guest.
 
 ## Run the full terminal demo
 

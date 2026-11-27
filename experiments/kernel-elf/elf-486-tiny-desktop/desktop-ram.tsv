@@ -1,0 +1,6 @@
+guest_ram_mib	result	observation
+4	FAIL	Did not reach DESKTOP:READY within 45 seconds
+5	FAIL	Did not reach DESKTOP:READY within 45 seconds
+6	PASS	DHCP, four RAM app downloads, 2048, plasma, and Pong return
+
+Lowest verified passing setting: 6 MiB. The 4 and 5 MiB failures were each run independently.

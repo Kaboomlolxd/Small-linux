@@ -1,0 +1,5 @@
+ 37680 /mnt/c/Users/Kaboom/Desktop/Small linux/dist/desktop-apps/snake.elf
+ 33728 /mnt/c/Users/Kaboom/Desktop/Small linux/dist/desktop-apps/matrix.elf
+ 33888 /mnt/c/Users/Kaboom/Desktop/Small linux/dist/desktop-apps/mini2048.elf
+ 41920 /mnt/c/Users/Kaboom/Desktop/Small linux/dist/desktop-apps/donut.elf
+147216 total

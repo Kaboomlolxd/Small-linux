@@ -1,0 +1,3 @@
+nod /dev/tty0 0600 0 0 c 4 0
+file /bin/desktop tiny-desktop 0755 0 0
+slink /bin/dd busybox 0777 0 0

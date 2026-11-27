@@ -2,8 +2,15 @@
 #include <stdio.h>
 #include <unistd.h>
 
+#ifdef VGA_CONSOLE
+#define W 72
+#define H 17
+#define INDENT 4
+#else
 #define W 96
 #define H 29
+#define INDENT 8
+#endif
 #define FRAMES 48
 static unsigned int seed = 0x486123u;
 static unsigned int rnd(void) { seed ^= seed<<13; seed ^= seed>>17; seed ^= seed<<5; return seed; }
@@ -17,9 +24,9 @@ int main(void)
     for (x=0;x<W;x++) { head[x]=(int)(rnd()%H); speed[x]=1+(int)(rnd()%3); length[x]=3+(int)(rnd()%8); }
     puts("\033[2J\033[?25l\033[32m");
     for (f=0;f<FRAMES;f++) {
-        printf("\033[H%8s\033[1mTINY SERIAL DEMO  /  MATRIX RAIN\033[0m\033[32m\n", "");
+        printf("\033[H%*s\033[1mTINY DESKTOP  /  MATRIX RAIN\033[0m\033[32m\n", INDENT, "");
         for (y=0;y<H;y++) {
-            printf("%8s", "");
+            printf("%*s", INDENT, "");
             for (x=0;x<W;x++) {
                 int dist=(head[x]-y+H)%H;
                 if (dist==0) putchar(glyphs[rnd()%(sizeof(glyphs)-1)]);

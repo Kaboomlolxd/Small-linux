@@ -1,0 +1,6 @@
+DESKTOP:APP_URL_
+DESKTOP:DHCP_0
+TINY_DESKTOP_READY
+DESKTOP:READY
+
+FAIL: timed out waiting for guest serial output
