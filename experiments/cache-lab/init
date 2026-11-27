@@ -1,0 +1,10 @@
+#!/bin/sh
+export PATH=/bin:/sbin
+# Linux 6.1 clears its default THP policy on guests with under 512 MiB.
+if mount -t sysfs sysfs /sys; then
+    thp=/sys/kernel/mm/transparent_hugepage
+    printf '%s\n' madvise > "$thp/enabled"
+    printf '%s\n' madvise > "$thp/defrag"
+    umount /sys
+fi
+exec /init-desktop

@@ -2,6 +2,7 @@
 """Boot the actual USB disk in OVMF and drive Linux using a USB keyboard."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -44,16 +45,43 @@ class Monitor:
             time.sleep(0.045)
 
 
-def wait_serial(process, logfile, pattern, seconds):
+def wait_serial(process, logfile, pattern, seconds, *, since=0):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        log = logfile.read_text(errors="replace") if logfile.exists() else ""
+        data = logfile.read_bytes()[since:] if logfile.exists() else b""
+        log = data.decode(errors="replace").replace("\r\n", "\n")
         if re.search(pattern, log, re.MULTILINE):
-            return
+            return log
         if process.poll() is not None:
             raise RuntimeError(f"QEMU exited with status {process.returncode}")
         time.sleep(0.1)
     raise TimeoutError(f"Serial output did not match {pattern!r}")
+
+
+def exercise_cache_lab(monitor, proc, logfile, quick):
+    sweep = "--quick" if quick else ""
+    variants = [
+        (sweep, "order=random pages=base lock=off"),
+        (f"{sweep} --huge".strip(), "order=random pages=thp-requested lock=off"),
+        (f"{sweep} --linear".strip(), "order=linear pages=base lock=off"),
+        ("--quick --lock", "order=random pages=base lock=on"),
+    ]
+    for flags, marker in variants:
+        offset = logfile.stat().st_size
+        monitor.type(f"cachelab {flags} > /dev/ttyS0\n")
+        log = wait_serial(proc, logfile, r"^CACHELAB DONE$", 60, since=offset)
+        if marker not in log:
+            raise RuntimeError(f"Cache lab options did not match {marker!r}")
+        rows = {int(row[0]): row for row in (line.split("\t") for line in log.splitlines())
+                if len(row) == 6 and row[0].isdigit()}
+        largest = 4096 if "--quick" in flags else 32768
+        if not {4, 64, 1024, 4096, largest}.issubset(rows):
+            raise RuntimeError(f"Incomplete cache sweep: {sorted(rows)}")
+        huge_kib = int(rows[4096][3])
+        if "--huge" in flags and huge_kib <= 0:
+            raise RuntimeError("THP requested but the 4 MiB mapping had no huge page backing")
+        if "--huge" not in flags and huge_kib != 0:
+            raise RuntimeError("Expected only base pages in the 4 MiB mapping")
 
 
 def main():
@@ -67,12 +95,22 @@ def main():
     parser.add_argument("--boot-timeout", type=int, default=45)
     parser.add_argument("--log", type=Path, required=True)
     parser.add_argument("--screenshot", type=Path)
-    parser.add_argument("--apps", action="store_true", help="check the six-app USB kit")
+    extras = parser.add_mutually_exclusive_group()
+    extras.add_argument("--apps", action="store_true", help="check the six-app USB kit")
+    extras.add_argument("--cache-lab", action="store_true", help="check the cache probe and huge pages")
+    parser.add_argument("--cache-quick", action="store_true", help="limit the random sweep to 4 MiB")
+    parser.add_argument("--host-cpu", type=int, help="pin QEMU vCPU 0 to this Linux host CPU")
     parser.add_argument("--plasma-screenshot", type=Path)
     parser.add_argument("--display", choices=("none", "gtk", "sdl"), default="none")
     parser.add_argument("--gpu", choices=("VGA", "bochs-display", "ramfb"), default="VGA")
     parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
+    if args.cache_quick and not args.cache_lab:
+        parser.error("--cache-quick requires --cache-lab")
+    if args.host_cpu is not None and args.interactive:
+        parser.error("--host-cpu is available in the smoke test")
+    if args.host_cpu is not None and args.host_cpu not in os.sched_getaffinity(0):
+        parser.error("--host-cpu is outside the allowed host affinity mask")
     logfile = args.log.resolve()
     logfile.write_text("")
     with tempfile.TemporaryDirectory(prefix="tiny-uefi-") as d:
@@ -107,6 +145,11 @@ def main():
                 qmp_sock.connect(str(qmp_path))
                 with qmp_sock.makefile("rwb", buffering=0) as stream:
                     monitor = Monitor(stream)
+                    if args.host_cpu is not None:
+                        cpus = monitor.call("query-cpus-fast")
+                        vcpu = next(cpu for cpu in cpus if cpu["cpu-index"] == 0)
+                        os.sched_setaffinity(vcpu["thread-id"], {args.host_cpu})
+                        print(f"QEMU vCPU 0 pinned to host logical CPU {args.host_cpu}", flush=True)
                     time.sleep(0.5)
                     if args.screenshot:
                         monitor.call("screendump", filename=str(args.screenshot.resolve()))
@@ -120,6 +163,8 @@ def main():
                     monitor.type("cat /demo.txt | wc -c\n")
                     monitor.type("cat /demo.txt | wc -c > /dev/ttyS0\n")
                     wait_serial(proc, logfile, r"^ *6$", 5)
+                    if args.cache_lab:
+                        exercise_cache_lab(monitor, proc, logfile, args.cache_quick)
                     monitor.type("exit\n")
                     time.sleep(0.3)
                     if args.apps:
@@ -161,6 +206,8 @@ def main():
                   "USB keyboard, x86-64 shell, pipeline printed 6, power off")
             if args.apps:
                 print("PASS: USB app import, Plasma and Pong ran through the framebuffer and returned")
+            if args.cache_lab:
+                print("PASS: cache sweeps completed with CPU affinity, measured THP, and locked pages")
         finally:
             if proc.poll() is None:
                 proc.terminate()

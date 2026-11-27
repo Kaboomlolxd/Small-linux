@@ -1,0 +1,8 @@
+{
+  "boot_payload_bytes": 1680384,
+  "embedded_xz_stream_bytes": 1610516,
+  "uncompressed_initramfs_bytes": 371200,
+  "static_busybox_bytes": 288536,
+  "static_cachelab_bytes": 71240,
+  "kernel_init_size_bytes": 17260544
+}

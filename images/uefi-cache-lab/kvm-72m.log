@@ -1,0 +1,104 @@
+BdsDxe: loading Boot0002 "UEFI QEMU QEMU USB HARDDRIVE 1-0000:00:02.0-2" from PciRoot(0x0)/Pci(0x2,0x0)/USB(0x1,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU QEMU USB HARDDRIVE 1-0000:00:02.0-2" from PciRoot(0x0)/Pci(0x2,0x0)/USB(0x1,0x0)
+UEFI:FRAMEBUFFER=EFI VGA
+UEFI:READY
+x86_64
+processor	: 0
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 189
+model name	: Intel(R) Core(TM) Ultra 7 258V
+6
+CACHELAB cpu=0 order=random pages=base lock=off line_bytes=64 repeats=5
+CACHELAB topology L1 Data 32K shared_cpus=0
+CACHELAB topology L1 Instruction 32K shared_cpus=0
+CACHELAB topology L2 Unified 4096K shared_cpus=0
+CACHELAB topology L3 Unified 16384K shared_cpus=0-1
+working_set_kib	median_ns_per_load	best_ns_per_load	anon_huge_kib	loads_per_sample	last_index
+4	2.004	1.350	0	2097152	0
+16	1.606	1.445	0	2097152	0
+32	1.565	1.460	0	2097152	0
+48	1.430	1.345	0	2097152	748
+64	3.577	3.021	0	2097152	0
+128	3.608	3.129	0	2097152	0
+256	4.155	3.879	0	2097152	0
+512	5.107	4.244	0	2097152	0
+1024	5.736	5.274	0	2097152	0
+1536	6.544	5.769	0	2097152	17696
+2048	11.122	9.175	0	2097152	0
+2560	11.842	10.652	0	2097152	0
+3072	12.888	10.841	0	2097152	37001
+4096	16.174	14.190	0	2097152	0
+6144	27.532	25.337	0	2097152	15993
+8192	61.826	57.677	0	2097152	0
+12288	105.958	100.496	0	2097152	174685
+16384	114.514	106.806	0	2097152	0
+24576	125.398	120.255	0	2097152	189114
+32768	132.781	124.306	0	2097152	0
+CACHELAB DONE
+CACHELAB cpu=0 order=random pages=thp-requested lock=off line_bytes=64 repeats=5
+CACHELAB topology L1 Data 32K shared_cpus=0
+CACHELAB topology L1 Instruction 32K shared_cpus=0
+CACHELAB topology L2 Unified 4096K shared_cpus=0
+CACHELAB topology L3 Unified 16384K shared_cpus=0-1
+working_set_kib	median_ns_per_load	best_ns_per_load	anon_huge_kib	loads_per_sample	last_index
+4	1.965	1.422	0	2097152	0
+16	1.397	1.384	0	2097152	0
+32	1.531	1.298	0	2097152	0
+48	1.373	1.292	0	2097152	748
+64	2.882	2.813	0	2097152	0
+128	3.283	2.925	0	2097152	0
+256	4.120	3.900	0	2097152	0
+512	4.848	4.375	0	2097152	0
+1024	5.443	5.073	0	2097152	0
+1536	6.423	5.530	0	2097152	17696
+2048	6.445	6.179	2048	2097152	0
+2560	9.632	8.367	2048	2097152	0
+3072	12.479	11.120	2048	2097152	37001
+4096	16.179	12.856	4096	2097152	0
+6144	25.666	16.193	6144	2097152	15993
+8192	57.226	34.530	8192	2097152	0
+12288	93.254	89.302	12288	2097152	174685
+16384	107.263	99.893	16384	2097152	0
+24576	121.530	118.278	24576	2097152	189114
+32768	120.242	117.884	32768	2097152	0
+CACHELAB DONE
+CACHELAB cpu=0 order=linear pages=base lock=off line_bytes=64 repeats=5
+CACHELAB topology L1 Data 32K shared_cpus=0
+CACHELAB topology L1 Instruction 32K shared_cpus=0
+CACHELAB topology L2 Unified 4096K shared_cpus=0
+CACHELAB topology L3 Unified 16384K shared_cpus=0-1
+working_set_kib	median_ns_per_load	best_ns_per_load	anon_huge_kib	loads_per_sample	last_index
+4	1.909	1.408	0	2097152	0
+16	1.477	1.445	0	2097152	0
+32	1.517	1.439	0	2097152	0
+48	1.473	1.394	0	2097152	256
+64	1.432	1.416	0	2097152	0
+128	1.466	1.462	0	2097152	0
+256	1.596	1.510	0	2097152	0
+512	2.131	1.459	0	2097152	0
+1024	2.015	1.553	0	2097152	0
+1536	1.948	1.583	0	2097152	16384
+2048	1.832	1.510	0	2097152	0
+2560	1.678	1.549	0	2097152	0
+3072	1.869	1.714	0	2097152	16384
+4096	1.804	1.604	0	2097152	0
+6144	1.892	1.847	0	2097152	65536
+8192	1.999	1.809	0	2097152	0
+12288	3.291	2.283	0	2097152	65536
+16384	3.193	2.864	0	2097152	0
+24576	3.496	3.270	0	2097152	262144
+32768	3.857	3.344	0	2097152	0
+CACHELAB DONE
+CACHELAB cpu=0 order=random pages=base lock=on line_bytes=64 repeats=5
+CACHELAB topology L1 Data 32K shared_cpus=0
+CACHELAB topology L1 Instruction 32K shared_cpus=0
+CACHELAB topology L2 Unified 4096K shared_cpus=0
+CACHELAB topology L3 Unified 16384K shared_cpus=0-1
+working_set_kib	median_ns_per_load	best_ns_per_load	anon_huge_kib	loads_per_sample	last_index
+4	1.895	1.870	0	262144	0
+64	4.298	2.921	0	262144	0
+1024	6.871	5.733	0	262144	0
+4096	11.847	11.638	0	262144	0
+CACHELAB DONE
+reboot: Power down

@@ -1,5 +1,17 @@
 # Tiny Serial Linux
 
+Tiny Serial Linux is a disposable Linux workbench with reproducible boot images. The smallest profile boots to a serial shell in **328.5 KiB** and demonstrates real files, redirection, and pipes. The x86-64 UEFI edition adds a tabbed desktop, and its **1.84 MiB** compressed USB download includes six demo apps stored alongside the boot file.
+
+## What you can use it for
+
+- **Teach Linux internals.** Boot the smallest profile in QEMU and follow the path from the kernel and initramfs to an interactive shell. Run the file and pipeline demo, then rebuild with a config change and compare the exact sizes. [Boot the smallest profile](#boot-the-350-kib-profile) · [Build from source](#build-from-source)
+- **Test small static Linux programs.** Start a fresh guest, transfer a trusted executable, and run it from RAM. The connected serial profiles support XMODEM upload, and the x86-64 USB app profile can import executables from a FAT USB stick. [Connected workbench](#boot-the-connected-workbench) · [USB app import](#load-separate-apps-from-usb)
+- **Build a single-purpose VM.** Use a profile as a starting point for a guest that boots into one program, such as a serial diagnostic or a test fixture. The RAM filesystem gives each boot a clean starting state.
+
+The release profiles are tested on specific virtual hardware. The UEFI edition has passed VM testing with Intel and AMD CPU models and with a Core Ultra 7 through KVM. A general USB rescue system would need physical boot testing and broader storage and filesystem support. [UEFI test details](#x86-64-uefi-ram-desktop)
+
+The separate **x86-64 cache lab** exercises working sets that span L1, L2, L3, and main memory. The **1.62 MiB** compressed USB image boots Linux and measures randomized and sequential reads, huge pages, and locked memory. The lab uses RAM. Its documentation includes a plan for a separate firmware experiment before DRAM initialization. [Download the cache lab](images/uefi-cache-lab/tiny-linux-uefi.img.gz) · [Measurements and plan](docs/cache-lab.md)
+
 ## Choose a profile
 
 Each 32-bit QEMU profile is a separate, pinned build output under `experiments/kernel-elf/`. Size is the exact complete `bzImage` passed to QEMU, including its embedded initramfs. “Connected” means QEMU user networking with an emulated NE2000 PCI card.

@@ -4,11 +4,20 @@ set -euo pipefail
 umask 022
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cache=${TINY_CACHE:-"$HOME/.cache/tiny-serial"}
-work=${TINY_UEFI_WORK:-"$cache/uefi-desktop"}
-out=$(realpath -m "${1:-"$repo/dist/uefi-desktop"}")
-jobs=${JOBS:-$(nproc)}
 usb_apps=${TINY_UEFI_USB_APPS:-0}
+cache_lab=${TINY_UEFI_CACHE_LAB:-0}
 case $usb_apps in 0|1) ;; *) echo 'TINY_UEFI_USB_APPS must be 0 or 1.' >&2; exit 2 ;; esac
+case $cache_lab in 0|1) ;; *) echo 'TINY_UEFI_CACHE_LAB must be 0 or 1.' >&2; exit 2 ;; esac
+if ((usb_apps && cache_lab)); then
+    echo 'Choose either the USB app profile or the cache lab.' >&2
+    exit 2
+fi
+profile=uefi-desktop
+if ((usb_apps)); then profile=uefi-desktop-usb-apps; fi
+if ((cache_lab)); then profile=uefi-cache-lab; fi
+work=${TINY_UEFI_WORK:-"$cache/$profile"}
+out=$(realpath -m "${1:-"$repo/dist/$profile"}")
+jobs=${JOBS:-$(nproc)}
 [[ $cache == /* && $work == /* && $cache != *" "* && $work != *" "* ]] || {
     echo 'Use absolute Linux build and cache paths without spaces.' >&2
     exit 2
@@ -71,12 +80,27 @@ bmake -j"$jobs" AR="${cross}gcc-ar" EXTRA_LDFLAGS=-flto \
 "${cross}strip" -o "$work/busybox.elf" "$work/bb/busybox"
 cp "$userspace/init-uefi-desktop" "$work/init-netdemo"
 cp "$userspace/tiny-uefi-desktop" "$work/tiny-desktop"
+if ((cache_lab)); then
+    "${cross}gcc" -std=c11 -Wall -Wextra -Werror -Os -static -s -march=x86-64 \
+        -Wl,--build-id=none -o "$work/cachelab.elf" "$repo/experiments/cache-lab/cachelab.c"
+    touch -d "@$SOURCE_DATE_EPOCH" "$work/cachelab.elf"
+    cp "$repo/experiments/cache-lab/init" "$work/init-cache-lab"
+fi
 {
-    sed '/^file \/bin\/snake /d' "$userspace/rootfs-busybox-ashdemo.list"
+    if ((cache_lab)); then
+        sed -e '/^file \/bin\/snake /d' -e 's|^file /init init-netdemo |file /init-desktop init-netdemo |' \
+            "$userspace/rootfs-busybox-ashdemo.list"
+    else
+        sed '/^file \/bin\/snake /d' "$userspace/rootfs-busybox-ashdemo.list"
+    fi
     cat "$userspace/rootfs-busybox-desktop.list" "$userspace/rootfs-busybox-uefi.list"
     if ((usb_apps)); then
         cp "$userspace/import-uefi-apps" "$work/import-uefi-apps"
         printf 'file /bin/import-apps import-uefi-apps 0755 0 0\n'
+    fi
+    if ((cache_lab)); then
+        printf 'file /init init-cache-lab 0755 0 0\n'
+        printf 'file /bin/cachelab cachelab.elf 0755 0 0\n'
     fi
 } > "$work/rootfs.list"
 cc -O2 "$ks/usr/gen_init_cpio.c" -o "$work/gen_init_cpio"
@@ -87,6 +111,9 @@ cp "$repo/config/kernel-uefi-desktop.config" "$work/kernel-uefi.fragment"
 if ((usb_apps)); then
     sed -i '/^# CONFIG_BLOCK is not set$/d' "$work/kernel-uefi.fragment"
     cat "$repo/config/kernel-uefi-usb-apps.config" >> "$work/kernel-uefi.fragment"
+fi
+if ((cache_lab)); then
+    cat "$repo/config/kernel-uefi-cache-lab.config" >> "$work/kernel-uefi.fragment"
 fi
 "$merge" -m -O "$work/kernel" "$work/kernel/.config" "$work/kernel-uefi.fragment"
 kmake olddefconfig
@@ -105,24 +132,41 @@ if ((usb_apps)); then
         }
     done
 fi
+if ((cache_lab)); then
+    for feature in ADVISE_SYSCALLS PROC_PAGE_MONITOR TRANSPARENT_HUGEPAGE TRANSPARENT_HUGEPAGE_MADVISE; do
+        grep -Fxq "CONFIG_$feature=y" "$work/kernel/.config" || {
+            echo "Required cache lab feature $feature did not resolve." >&2
+            exit 1
+        }
+    done
+fi
 kmake -j"$jobs" KCFLAGS=-Oz bzImage
 cp "$work/kernel/arch/x86/boot/bzImage" "$out/EFI/BOOT/BOOTX64.EFI"
 cp "$work/kernel/.config" "$out/kernel.config"
 cp "$work/bb/.config" "$out/busybox.config"
-python3 - "$work" "$out" <<'PY'
+python3 - "$work" "$out" "$cache_lab" <<'PY'
 import json
+import struct
 import sys
 from pathlib import Path
 
-work, out = map(Path, sys.argv[1:])
+work, out = map(Path, sys.argv[1:3])
+boot = out / "EFI/BOOT/BOOTX64.EFI"
 sizes = {
-    "boot_payload_bytes": (out / "EFI/BOOT/BOOTX64.EFI").stat().st_size,
+    "boot_payload_bytes": boot.stat().st_size,
     "embedded_xz_stream_bytes": (
         work / "kernel/arch/x86/boot/compressed/vmlinux.bin.xz"
     ).stat().st_size - 4,  # Kbuild appends the uncompressed length.
     "uncompressed_initramfs_bytes": (work / "kernel/rootfs.cpio").stat().st_size,
     "static_busybox_bytes": (work / "busybox.elf").stat().st_size,
 }
+if sys.argv[3] == "1":
+    sizes["static_cachelab_bytes"] = (work / "cachelab.elf").stat().st_size
+    with boot.open("rb") as image:
+        header = image.read(0x264)
+    if header[0x202:0x206] != b"HdrS":
+        raise SystemExit("Missing x86 Linux boot protocol header")
+    sizes["kernel_init_size_bytes"] = struct.unpack_from("<I", header, 0x260)[0]
 (out / "sizes.json").write_text(json.dumps(sizes, indent=2) + "\n")
 print(json.dumps(sizes, indent=2))
 PY

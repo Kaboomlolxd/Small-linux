@@ -1,0 +1,56 @@
+BdsDxe: loading Boot0002 "UEFI QEMU QEMU USB HARDDRIVE 1-0000:00:02.0-2" from PciRoot(0x0)/Pci(0x2,0x0)/USB(0x1,0x0)
+BdsDxe: starting Boot0002 "UEFI QEMU QEMU USB HARDDRIVE 1-0000:00:02.0-2" from PciRoot(0x0)/Pci(0x2,0x0)/USB(0x1,0x0)
+UEFI:FRAMEBUFFER=EFI VGA
+UEFI:READY
+x86_64
+processor	: 0
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 26
+model name	: Intel Core i7 9xx (Nehalem Class Core i7)
+6
+CACHELAB cpu=0 order=random pages=base lock=off line_bytes=64 repeats=5
+CACHELAB topology L1 Data 32K shared_cpus=0
+CACHELAB topology L1 Instruction 32K shared_cpus=0
+CACHELAB topology L2 Unified 4096K shared_cpus=0
+CACHELAB topology L3 Unified 16384K shared_cpus=0-1
+working_set_kib	median_ns_per_load	best_ns_per_load	anon_huge_kib	loads_per_sample	last_index
+4	3.398	3.284	0	262144	0
+64	5.139	5.031	0	262144	0
+1024	67.500	55.783	0	262144	0
+4096	123.068	107.893	0	262144	0
+CACHELAB DONE
+CACHELAB cpu=0 order=random pages=thp-requested lock=off line_bytes=64 repeats=5
+CACHELAB topology L1 Data 32K shared_cpus=0
+CACHELAB topology L1 Instruction 32K shared_cpus=0
+CACHELAB topology L2 Unified 4096K shared_cpus=0
+CACHELAB topology L3 Unified 16384K shared_cpus=0-1
+working_set_kib	median_ns_per_load	best_ns_per_load	anon_huge_kib	loads_per_sample	last_index
+4	3.474	3.206	0	262144	0
+64	5.003	4.923	0	262144	0
+1024	55.831	51.291	0	262144	0
+4096	69.842	63.163	4096	262144	0
+CACHELAB DONE
+CACHELAB cpu=0 order=linear pages=base lock=off line_bytes=64 repeats=5
+CACHELAB topology L1 Data 32K shared_cpus=0
+CACHELAB topology L1 Instruction 32K shared_cpus=0
+CACHELAB topology L2 Unified 4096K shared_cpus=0
+CACHELAB topology L3 Unified 16384K shared_cpus=0-1
+working_set_kib	median_ns_per_load	best_ns_per_load	anon_huge_kib	loads_per_sample	last_index
+4	3.381	3.342	0	262144	0
+64	3.682	3.524	0	262144	0
+1024	5.283	4.671	0	262144	0
+4096	4.853	4.524	0	262144	0
+CACHELAB DONE
+CACHELAB cpu=0 order=random pages=base lock=on line_bytes=64 repeats=5
+CACHELAB topology L1 Data 32K shared_cpus=0
+CACHELAB topology L1 Instruction 32K shared_cpus=0
+CACHELAB topology L2 Unified 4096K shared_cpus=0
+CACHELAB topology L3 Unified 16384K shared_cpus=0-1
+working_set_kib	median_ns_per_load	best_ns_per_load	anon_huge_kib	loads_per_sample	last_index
+4	3.581	3.154	0	262144	0
+64	5.180	5.115	0	262144	0
+1024	64.818	60.236	0	262144	0
+4096	91.572	86.611	0	262144	0
+CACHELAB DONE
+reboot: Power down
