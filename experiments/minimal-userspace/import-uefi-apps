@@ -1,0 +1,31 @@
+#!/bin/sh
+# Import by request from a FAT partition on a USB mass storage device.
+export PATH=/bin:/sbin
+mkdir -p /tmp/usb-apps
+found=0
+failed=0
+for entry in /sys/class/block/*; do
+    [ -f "$entry/partition" ] || continue
+    case "$(busybox readlink -f "$entry")" in
+        */usb[0-9]*/*) ;;
+        *) continue ;;
+    esac
+    mount -t vfat -o ro,noexec,nodev,nosuid "/dev/${entry##*/}" /tmp/usb-apps 2>/dev/null || continue
+    for app in /tmp/usb-apps/TINYAPPS/*.elf; do
+        [ -f "$app" ] || continue
+        name=${app##*/}
+        # Keep the menu readable and copy atomically within the RAM filesystem.
+        case "$name" in *[!a-zA-Z0-9_.-]*) continue ;; esac
+        if cp "$app" /apps/.importing && chmod 755 /apps/.importing &&
+            mv -f /apps/.importing "/apps/$name"; then
+            printf '  Imported %s\n' "$name"
+            found=1
+        else
+            rm -f /apps/.importing
+            failed=1
+        fi
+    done
+    umount /tmp/usb-apps || exit 1
+done
+[ "$found" -ne 0 ] || printf '  No apps found. Put .elf files in TINYAPPS on a FAT USB stick.\n'
+[ "$failed" -eq 0 ] && [ "$found" -ne 0 ]

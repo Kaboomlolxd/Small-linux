@@ -1,0 +1,13 @@
+#!/bin/sh
+export PATH=/bin:/sbin TERM=linux
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+[ ! -x /bin/import-apps ] || mount -t devtmpfs devtmpfs /dev
+mkdir -p /apps
+if [ -r /sys/class/graphics/fb0/name ]; then
+    printf 'UEFI:FRAMEBUFFER=%s\n' "$(cat /sys/class/graphics/fb0/name)" >/dev/ttyS0 2>/dev/null
+fi
+while :; do
+    /bin/busybox setsid -c /bin/desktop </dev/tty1 >/dev/tty1 2>&1
+    sleep 1
+done

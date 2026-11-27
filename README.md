@@ -2,7 +2,7 @@
 
 ## Choose a profile
 
-Each profile is a separate, pinned build output under `experiments/kernel-elf/`. Size is the exact complete `bzImage` passed to QEMU; embedded initramfs bytes are counted once. “Connected” means QEMU user networking with an emulated NE2000 PCI card.
+Each 32-bit QEMU profile is a separate, pinned build output under `experiments/kernel-elf/`. Size is the exact complete `bzImage` passed to QEMU, including its embedded initramfs. “Connected” means QEMU user networking with an emulated NE2000 PCI card.
 
 | Profile | Boot payload | Network / Snake | RAM floor | Build |
 |---|---:|---|---:|---|
@@ -18,7 +18,7 @@ These releases form four steps: the **336,384-byte** tiny shell, the **397,824-b
 
 The 900–951 KiB tier is still a terminal system: the default options are the 901,632-byte no-Snake network profile, the 905,728-byte Snake profile, or the 942,592-byte fuller command set. The 950,784-byte VGA showcase is an optional QEMU graphics experiment. The desktop is a separate text-mode tab interface using Linux's VGA console; it is not X11 or Wayland and has no mouse-driven window manager.
 
-QEMU emulates the 486 CPU and standard VGA card so the demo has a predictable target. Linux itself runs directly on a compatible real 32-bit x86 CPU; CPU emulation is not required on physical hardware. This particular image is tested as a QEMU guest and is not a general PC installer: its boot path and legacy VGA mode target BIOS-era hardware, and it lacks the drivers and setup needed for broad UEFI, modern GPU, storage-controller, USB, and Wi-Fi support. Adding those drivers would increase the kernel. The included plasma and Pong programs use legacy VGA ports and framebuffer memory, not a 3D GPU API.
+The 486 profiles target QEMU's legacy PC devices. The [x86-64 UEFI desktop](#x86-64-uefi-ram-desktop) is a separate build for USB boot on a modern PC.
 
 The smallest offline image is [336,384 bytes](experiments/kernel-elf/elf-486-tinyuserspace/bzImage) (328.5 KiB). It reaches a serial shell at 3 MiB RAM and passes the required real redirection and pipe demo. This remains the 350 KiB stretch-goal build.
 
@@ -64,6 +64,51 @@ python3 scripts/launch-desktop.py
 The launcher serves the separate files in `dist/desktop-apps`, then opens one QEMU VGA window with the emulated NE2000 network adapter. From Home, press **2** for Apps and **D** to download the four games; press **1–6** to run an app and any key to return. **1–5** switch tabs from Home, and **X** powers off. The host-built demo programs are outside the image; their combined size is 147,216 bytes.
 
 The desktop image is **1,036,800 bytes**, with a **1,001,444-byte XZ stream** inside the kernel. Its embedded initramfs is counted once. It passed the complete clean-boot check at **6 MiB RAM**; 4 and 5 MiB did not reach the desktop. The build smoke test uses a headless VGA device and QMP key input, so it can run without opening a window. The [captured Apps screen](experiments/kernel-elf/elf-486-tiny-desktop/desktop-preview.png) shows the downloaded apps in the live guest.
+
+## x86-64 UEFI RAM desktop
+
+[Download the base USB image](images/uefi-desktop/tiny-linux-uefi.img.gz) or [download the USB image with all six demo apps](images/uefi-desktop-usb-apps/tiny-linux-uefi.img.gz). Each profile directory also includes its standalone EFI boot file and checksums.
+
+This desktop targets 64-bit UEFI PCs with a firmware display and a wired USB keyboard. Linux uses the generic x86-64 instruction set and includes Intel and AMD CPU support. The screen uses the framebuffer exposed by UEFI Graphics Output Protocol (GOP). It uses the resolution and output selected by firmware. The Home, Apps, Files, and Terminal tabs share that screen. **T** opens BusyBox Ash, `exit` returns to Home, and **X** powers off. The root filesystem lives in RAM.
+
+On x86-64 Linux or WSL, install the usual kernel build tools (GCC, make, flex, bison, bc, OpenSSL and ELF development headers, curl, xz, Git, and Python 3), plus util-linux, dosfstools, and mtools for USB packaging:
+
+```sh
+bash scripts/build-uefi-desktop.sh
+bash scripts/pack-uefi-usb.sh
+```
+
+The build verifies pinned Linux, BusyBox, and Bootlin musl toolchain archives. It produces `dist/uefi-desktop/EFI/BOOT/BOOTX64.EFI`, which contains the kernel and root filesystem. Put that file at `EFI/BOOT/BOOTX64.EFI` on an existing FAT32 EFI System Partition on a USB stick. Alternatively, extract `dist/uefi-desktop/tiny-linux-uefi.img.gz` and write the resulting image to a spare USB stick using a raw image writer. Raw imaging replaces the selected stick's partitions. Select the stick in the PC's UEFI boot menu. The executable is unsigned and needs a firmware configuration that permits unsigned boot.
+
+For a QEMU check, install QEMU and OVMF. This command boots the USB image through firmware and drives the desktop with an xHCI USB keyboard. The OVMF paths shown are for Fedora.
+
+```sh
+python3 scripts/uefi-desktop-smoke.py dist/uefi-desktop/tiny-linux-uefi.img \
+  --ovmf-code /usr/share/edk2/ovmf/OVMF_CODE.fd \
+  --ovmf-vars /usr/share/edk2/ovmf/OVMF_VARS.fd \
+  --log dist/uefi-desktop/serial.log
+```
+
+For a visible run, add `--interactive --display gtk` with a QEMU build that includes GTK. The default build uses the USB stick during firmware boot and runs offline afterward.
+
+The base EFI executable is **1,643,520 bytes** (1.57 MiB), including its **1,573,556-byte** XZ stream. The compressed USB download is **1,663,133 bytes** and expands to a 36 MiB disk image. The padding and FAT partition are packaging. The kernel and embedded root filesystem are counted once.
+
+Clean OVMF boots passed with a Nehalem CPU and Bochs display, an EPYC CPU and standard display, and a [Core Ultra 7 258V exposed through KVM](images/uefi-desktop/kvm-core-ultra-smoke.log). The smoke test confirms the firmware framebuffer, USB keyboard, an interactive x86-64 shell, the RAM file and pipeline producing `6`, and power off. The lowest passing memory setting tested for the base image was **72 MiB** in the KVM setup. The launcher defaults to 128 MiB. Physical PC boot is unverified.
+
+### Load separate apps from USB
+
+The USB app profile adds read-only access to FAT USB storage. Build it in a separate work directory, then build the optional x86-64 demo programs and put them in the USB image:
+
+```sh
+TINY_UEFI_USB_APPS=1 TINY_UEFI_WORK="$HOME/.cache/tiny-serial/uefi-usb-apps" \
+  bash scripts/build-uefi-desktop.sh dist/uefi-desktop-usb-apps
+bash scripts/build-uefi-apps.sh
+bash scripts/pack-uefi-usb.sh dist/uefi-desktop-usb-apps dist/uefi-apps
+```
+
+The resulting USB image holds the EFI executable and a separate `TINYAPPS` directory. In the desktop, press **A**, then **I** to copy the apps into RAM. Select an app by its number. Pong uses **W** and **S** to move and **Q** to quit. Pong and Plasma draw on the UEFI framebuffer and return to the same desktop. The text apps use the Linux console. Import and run only apps you trust since this disposable system runs as root.
+
+The USB app profile's EFI executable is **1,803,264 bytes** (1.72 MiB) and contains a **1,734,604-byte** XZ stream. The six apps total **225,680 bytes** as separate static x86-64 executables. The complete compressed USB download with apps is **1,927,793 bytes** (1.84 MiB). The pixel apps use a 32-bit true-color framebuffer. The [smoke test](images/uefi-desktop-usb-apps/kvm-apps-smoke.log) passed at 128 MiB under KVM, confirmed that all six apps were copied into RAM, and ran [Plasma](images/uefi-desktop-usb-apps/plasma.png) and Pong on the same display. To repeat that check, use the command above with the USB app image path and add `--apps`.
 
 ## Run the full terminal demo
 

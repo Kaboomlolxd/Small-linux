@@ -1,0 +1,6 @@
+{
+  "boot_payload_bytes": 1803264,
+  "embedded_xz_stream_bytes": 1734604,
+  "uncompressed_initramfs_bytes": 300544,
+  "static_busybox_bytes": 288536
+}

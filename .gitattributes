@@ -3,5 +3,6 @@ bzImage binary
 *.gz binary
 *.xz binary
 *.elf binary
+*.EFI binary
 *.tar binary
 *.mp4 binary

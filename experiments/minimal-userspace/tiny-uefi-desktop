@@ -1,0 +1,103 @@
+#!/bin/sh
+export PATH=/bin:/sbin TERM=linux
+export PS1='tiny@ram:\w # '
+cyan='\033[1;36m'
+white='\033[1;37m'
+reset='\033[0m'
+
+log() {
+    printf 'UEFI:%s\n' "$*" >/dev/ttyS0 2>/dev/null
+}
+
+read_key() {
+    stty -echo -icanon min 1 time 0
+    key=$(dd bs=1 count=1 2>/dev/null)
+    stty sane
+}
+
+draw() {
+    printf '\033[0m\033[2J\033[H\033[?25h'
+    printf "\n  ${cyan}TINY LINUX${reset}    x86-64 / UEFI / RAM desktop\n"
+    printf '  ------------------------------------------------------------------------\n'
+    printf '  [H] Home    [A] Apps    [F] Files    [T] Terminal    [X] Power off\n'
+    printf '  ------------------------------------------------------------------------\n\n'
+    case "$tab" in
+        home)
+            printf "  ${white}Disposable Linux workbench${reset}\n\n"
+            printf '  Kernel    '; uname -rm
+            printf '  Display   '; cat /sys/class/graphics/fb0/name 2>/dev/null || printf 'unavailable\n'
+            printf '  Files     RAM only. Powering off clears every change.\n\n'
+            printf '  Press T to open the shell. Type exit to return here.\n'
+            ;;
+        apps)
+            printf "  ${white}RAM applications${reset}\n\n"
+            index=0
+            for app in /apps/*; do
+                [ -f "$app" ] && [ -x "$app" ] || continue
+                index=$((index + 1))
+                printf '  %d   %s\n' "$index" "${app##*/}"
+                [ "$index" -lt 9 ] || break
+            done
+            if [ "$index" -eq 0 ]; then
+                printf '  No applications yet. Executables placed in /apps appear here.\n'
+            else
+                printf '\n  Press 1 through 9 to open a listed application.\n'
+            fi
+            [ ! -x /bin/import-apps ] || printf '\n  Press I to copy apps into RAM from TINYAPPS on a USB stick.\n'
+            ;;
+        files)
+            printf "  ${white}RAM files${reset}\n\n"
+            for dir in /apps /tmp; do
+                printf '  %s\n' "$dir"
+                ls -1 "$dir" | sed 's/^/    /'
+            done
+            ;;
+        terminal)
+            printf "  ${white}BusyBox Ash${reset}\n\n  Type exit to return to the desktop.\n\n"
+            ;;
+    esac
+}
+
+tab=home
+log READY
+while :; do
+    draw
+    if [ "$tab" = terminal ]; then
+        /bin/sh -i
+        stty sane
+        tab=home
+        continue
+    fi
+    printf "\n  ${cyan}%s${reset} > " "$tab"
+    read_key
+    case "$key" in
+        h|H) tab=home ;;
+        a|A) tab=apps ;;
+        f|F) tab=files ;;
+        t|T) tab=terminal ;;
+        x|X) poweroff -f ;;
+        i|I)
+            [ "$tab" = apps ] && [ -x /bin/import-apps ] || continue
+            /bin/import-apps && log IMPORT_OK
+            printf '\n  Press a key to return to Apps. '
+            read_key
+            ;;
+        [1-9])
+            [ "$tab" = apps ] || continue
+            index=0
+            for app in /apps/*; do
+                [ -f "$app" ] && [ -x "$app" ] || continue
+                index=$((index + 1))
+                [ "$index" -eq "$key" ] || continue
+                log "APP_START ${app##*/}"
+                "$app"
+                result=$?
+                log "APP_EXIT ${app##*/} $result"
+                stty sane
+                printf '\033[0m\033[?25h\n  App exited (%d). Press a key to return. ' "$result"
+                read_key
+                break
+            done
+            ;;
+    esac
+done

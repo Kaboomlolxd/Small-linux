@@ -7,7 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef TINY_EFI_FB
 #include <sys/io.h>
+#endif
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/select.h>
@@ -19,6 +21,9 @@
 #define VBYTES (VW * VH)
 #define TAU 6.28318530718
 
+#ifdef TINY_EFI_FB
+#include "fb-retro.h"
+#else
 static volatile uint8_t *vga;
 static int memfd = -1;
 
@@ -133,6 +138,7 @@ static void restore_text_mode(void)
     int tty = open("/dev/tty0", O_RDWR | O_NOCTTY);
     if (tty >= 0) { (void)ioctl(tty, KDSETMODE, KD_TEXT); close(tty); }
 }
+#endif
 
 static void plasma(void)
 {
@@ -142,6 +148,9 @@ static void plasma(void)
     palette_plasma();
     puts("VGA_PLASMA_READY  /  320x200 direct-pixel plasma");
     for (int frame = 0; frame < 144; ++frame) {
+#ifdef TINY_EFI_FB
+        if (stop_requested) break;
+#endif
         for (int y = 0; y < VH; ++y) {
             int wy = (y * 2 + frame * 2) & 255;
             for (int x = 0; x < VW; ++x) {
@@ -152,6 +161,9 @@ static void plasma(void)
                 vga[y * VW + x] = (uint8_t)((a + b + c + d) >> 2);
             }
         }
+#ifdef TINY_EFI_FB
+        video_present();
+#endif
         usleep(45000);
     }
     puts("VGA_PLASMA_COMPLETE");
@@ -236,6 +248,9 @@ static void pong(int demo)
     }
     puts("VGA_PONG_READY  /  W and S move cyan; paddle hits return the ball; missed paddles concede a point");
     for (int frame = 0; frame < (demo ? 480 : 100000); ++frame) {
+#ifdef TINY_EFI_FB
+        if (stop_requested) break;
+#endif
         int key = poll_key();
         if (key == 'q' || key == 'Q') break;
         if (key == 'w' || key == 'W') player_y -= 7;
@@ -283,6 +298,9 @@ draw_frame:
         rect(ball_x, ball_y, 6, 6, 255);
         digit(140, 12, player_score % 10, 51);
         digit(174, 12, cpu_score % 10, 201);
+#ifdef TINY_EFI_FB
+        video_present();
+#endif
         usleep(33333);
     }
     if (raw_mode) (void)tcsetattr(STDIN_FILENO, TCSANOW, &saved);
@@ -292,6 +310,20 @@ draw_frame:
 
 int main(int argc, char **argv)
 {
+#ifdef TINY_EFI_FB
+    const char *game = argc > 1 ? argv[1] : FB_DEFAULT_GAME;
+    if (strcmp(game, "plasma") != 0 && strcmp(game, "pong") != 0) {
+        fputs("usage: plasma.elf | pong.elf [pong --demo]\n", stderr);
+        return 2;
+    }
+    if (video_open() < 0) {
+        perror("fb-retro: cannot open the UEFI framebuffer");
+        return 1;
+    }
+    if (strcmp(game, "plasma") == 0) plasma();
+    else pong(argc > 2 && strcmp(argv[2], "--demo") == 0);
+    restore_text_mode();
+#else
     if (video_open() < 0) {
         perror("vgaretro: VGA access failed (need /dev/mem and ioperm)");
         return 1;
@@ -304,5 +336,6 @@ int main(int argc, char **argv)
     restore_text_mode();
     (void)munmap((void *)vga, 65536);
     close(memfd);
+#endif
     return 0;
 }
