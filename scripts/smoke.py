@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the demo at a new serial prompt for each invocation. Linux host, stdlib only."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -39,6 +40,9 @@ def run(image, ram, timeout, log, cpu, x87_test_initrd=None, full_demo=False,
     net_demo = (image / "netdemo.profile").exists()
     ash_demo = net_demo or (image / "ashdemo.profile").exists()
     full_profile = (image / "fulldemo.profile").exists()
+    busybox_config = image / "busybox.config"
+    checksums = (full_profile and busybox_config.is_file() and
+                 "CONFIG_SHA256SUM=y" in busybox_config.read_text().splitlines())
     vga_profile = (image / "vga.profile").exists()
     if show_vga and not vga_profile:
         raise ValueError("--show-vga requires an image built with the elf-486-full-vga profile")
@@ -390,6 +394,10 @@ def run(image, ram, timeout, log, cpu, x87_test_initrd=None, full_demo=False,
                     [],
                 )
                 command(b"cat /tmp/web/report.txt", HTTP_BODY.rstrip(b"\n").splitlines())
+                if checksums:
+                    digest = hashlib.sha256(HTTP_BODY).hexdigest().encode("ascii")
+                    command(b"echo '" + digest + b"  /tmp/web/report.txt' > /tmp/web/report.sha256", [])
+                    command(b"sha256sum -c /tmp/web/report.sha256", [b"/tmp/web/report.txt: OK"])
                 command(b"grep '^status:' /tmp/web/report.txt", [b"status: online"])
                 command(b"wc -c < /tmp/web/report.txt", [str(len(HTTP_BODY)).encode()])
                 command(b"echo POSIX ash, DHCP and HTTP are live", [b"POSIX ash, DHCP and HTTP are live"])
@@ -448,7 +456,7 @@ def run(image, ram, timeout, log, cpu, x87_test_initrd=None, full_demo=False,
             pong_output = command_contains(b"/bin/vgaretro pong --demo", b"VGA_PONG_COMPLETE", 90)
             if not re.search(rb"VGA_PONG_SCORE player=[0-9]+ cpu=[0-9]+", pong_output):
                 raise ValueError(f"Pong demo did not render its scoreboard: {pong_output[-1000:]!r}")
-        if full_demo:
+        if full_demo and ash_demo:
             command(b"umount /dev/pts", [])
             command(b"mount -t devpts devpts /dev/pts", [])
             command(b"rm -f /demo.txt", [])
@@ -510,6 +518,8 @@ def run(image, ram, timeout, log, cpu, x87_test_initrd=None, full_demo=False,
         print(f"PASS {image.name}, {ram} MiB: Ash shell, filesystem/text commands, DHCP and HTTP fixture")
     elif full_demo and ash_demo:
         print(f"PASS {image.name}, {ram} MiB: Snake ELF, Ash shell and filesystem/text commands")
+    elif full_demo and (image / "ramapp.elf").exists():
+        print(f"PASS {image.name}, {ram} MiB: pipeline, standalone ELF, and filesystem commands")
     else:
         print(f"PASS {image.name}, {ram} MiB: pipeline printed 6; file read back as hello")
     return 0

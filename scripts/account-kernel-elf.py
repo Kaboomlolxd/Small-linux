@@ -5,10 +5,11 @@ from pathlib import Path
 import struct
 
 
-def account(build):
+def account(build, init_elf=None):
     link = (build / "vmlinux").read_bytes()
     raw = (build / "arch/x86/boot/compressed/vmlinux.bin").read_bytes()
-    cpio = (build / "rootfs.cpio").read_bytes()
+    payload = (init_elf or build / "rootfs.cpio").read_bytes()
+    payload_label = "embedded init ELF" if init_elf else "embedded cpio"
     if any(b[:6] != b"\x7fELF\x01\x01" for b in (link, raw)):
         raise ValueError("expected two little-endian ELF32 files")
     off, = struct.unpack_from("<I", link, 32)
@@ -28,15 +29,15 @@ def account(build):
         spans.append((pos, pos+size))
         disk[label] = size
         if label == ".init.data":
-            if not cpio or link[pos:pos+size].count(cpio) != 1:
-                raise ValueError("expected one exact cpio in .init.data")
-            disk["embedded cpio"] = len(cpio)
-            disk[label] -= len(cpio)
+            if not payload or link[pos:pos+size].count(payload) != 1:
+                raise ValueError(f"expected one exact {payload_label} in .init.data")
+            disk[payload_label] = len(payload)
+            disk[label] -= len(payload)
     spans.sort()
     if any(b > c for (_, b), (c, _) in zip(spans, spans[1:])):
         raise ValueError("overlapping on-disk sections")
-    if "embedded cpio" not in disk:
-        raise ValueError("missing cpio")
+    if payload_label not in disk:
+        raise ValueError(f"missing {payload_label}")
     disk["ELF headers and file gaps"] = len(raw) - sum(disk.values())
     disk["TOTAL on disk"] = len(raw)
     return disk, mem
@@ -44,16 +45,17 @@ def account(build):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--init-elf", type=Path, help="identify a direct embedded ELF in a single build")
     p.add_argument("builds", type=Path, nargs="+",
                    help="one build to list its areas, or baseline and candidate to compare")
     a = p.parse_args()
     if len(a.builds) == 1:
-        disk, memory = account(a.builds[0])
+        disk, memory = account(a.builds[0], a.init_elf)
         print("category\tarea\tbytes")
         for category, values in (("file", disk), ("memory only", memory)):
             for name, size in values.items():
                 print(category, name, size, sep="\t")
-    elif len(a.builds) == 2:
+    elif len(a.builds) == 2 and a.init_elf is None:
         before, after = map(account, a.builds)
         print("category\tarea\tbefore_bytes\tafter_bytes\tsaved_bytes")
         for category, old, new in zip(("file", "memory only"), before, after):

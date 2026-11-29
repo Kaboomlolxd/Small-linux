@@ -4,6 +4,8 @@ set -euo pipefail
 umask 022
 repo=$(cd "$(dirname "$0")/.." && pwd)
 mode=${1:-both-cut}
+pareto=${TINY_PARETO:-0}
+[[ $pareto == 0 || $pareto == 1 ]] || { echo 'TINY_PARETO must be 0 or 1' >&2; exit 2; }
 elf_stage=0
 tiny486=0
 no_strict_rwx=0
@@ -17,6 +19,11 @@ no_elfcore=0
 no_setup_video=0
 no_setup_edd=0
 tiny_userspace=0
+minibase=
+minibase_lean=0
+single_init=0
+single_file_rootfs=0
+direct_init=0
 bb_demo=0
 ash_demo=0
 net_demo=0
@@ -47,6 +54,17 @@ case "$mode" in
     elf-486-serialsetup) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1 ;;
     elf-486-serialsetup-noedd) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1 ;;
     elf-486-tinyuserspace) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; tiny_userspace=1 ;;
+    elf-486-minibase-pipeline|elf-486-minibase-workbench) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; tiny_userspace=1
+        minibase=${mode#elf-486-minibase-} ;;
+    elf-486-minibase-cmd) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1; tiny_userspace=1; minibase=cmd ;;
+    elf-486-minibase-lean) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1; tiny_userspace=1
+        minibase=pipeline; minibase_lean=1 ;;
+    elf-486-single-init|elf-486-single-init-small-kernel|elf-486-single-init-direct) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; no_setup_edd=1; tiny_userspace=1
+        single_init=1; pareto=1
+        [[ $mode == elf-486-single-init ]] || single_file_rootfs=1
+        if [[ $mode == elf-486-single-init-direct ]]; then
+            direct_init=1; static_elf_only=0
+        fi ;;
     elf-486-bbdemo|elf-486-cache-lab) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1
         [[ $mode != elf-486-cache-lab ]] || cache_lab=1 ;;
     elf-486-ashdemo|elf-486-netdemo|elf-486-netdemo-nosnake|elf-486-full|elf-486-full-nosnake|elf-486-full-nosnake-showcase|elf-486-full-vga|elf-486-tiny-desktop) elf_stage=4; tiny486=1; text_stage=6; static_elf_only=1; static_exec_only=1; no_setup_video=1; bb_demo=1; ash_demo=1
@@ -61,8 +79,16 @@ esac
 # Linux's VGA text console needs the BIOS video mode record; keep the setup
 # code in this profile even though the serial and text-only profiles omit it.
 [[ $mode != elf-486-tiny-desktop ]] || no_setup_video=0
+checksums=0
+if ((pareto && full_demo && !desktop_demo)); then
+    checksums=1
+fi
 [[ $mode == elf-486-norwx || $mode == elf-486-min ]] && no_strict_rwx=1
 [[ $mode != elf-486-noearlycon && $text_stage == 0 ]] || noearlycon=1
+if ((pareto && !tiny486)); then
+    echo 'TINY_PARETO is available for the 32-bit QEMU 486 profiles' >&2
+    exit 2
+fi
 if ((tiny486)); then
     xz_recipe="$repo/experiments/kernel-elf/xz-486.args"
     ((!noearlycon)) || xz_recipe="$repo/experiments/kernel-elf/xz-486-noearlycon.args"
@@ -81,7 +107,11 @@ release_work=${TINY_WORK:-"$cache/work"}
 if [[ -n ${2:-} ]]; then
     out=$(realpath -m "$2")
 elif ((tiny486)); then
-    out=$(realpath -m "$repo/experiments/kernel-elf/$mode")
+    if ((pareto)); then
+        out=$(realpath -m "$repo/dist/pareto/$mode")
+    else
+        out=$(realpath -m "$repo/dist/kernel-elf/$mode")
+    fi
 else
     out=$(realpath -m "$repo/dist/stream-cut/$mode")
 fi
@@ -100,7 +130,9 @@ check b58c49ad4e7ea83e6f008567916c8f8062e00dd2db72b248f1a81aae099c6e1f "$release
 mkdir -p "$t/src" "$t/kernel"
 tar -xf "$archive" --strip-components=1 -C "$t/src"
 cp "$repo/images/release/kernel.config" "$t/kernel/.config"
-cp "$release_work/rootfs.cpio" "$t/kernel/rootfs.cpio"
+if ((!single_file_rootfs)); then
+    cp "$release_work/rootfs.cpio" "$t/kernel/rootfs.cpio"
+fi
 if [[ $mode != release-tuned ]]; then
     (cd "$t/src"; git apply --no-index "$repo/experiments/stream-cut/x86-optional-perf.patch")
     "$t/src/scripts/config" --file "$t/kernel/.config" -e X86_TINY_NO_PERF -d PERF_EVENTS
@@ -132,6 +164,9 @@ if ((bb_demo)); then
         fi
         if ((full_demo)); then
             cat "$repo/experiments/minimal-userspace/busybox-full.fragment" >> "$t/bb/demo.fragment"
+        fi
+        if ((checksums)); then
+            printf 'CONFIG_SHA256SUM=y\nCONFIG_FEATURE_MD5_SHA1_SUM_CHECK=y\n' >> "$t/bb/demo.fragment"
         fi
         if ((showcase_demo)); then
             sed -i '/^CONFIG_FEATURE_WGET_TIMEOUT=y$/d' "$t/bb/demo.fragment"
@@ -196,6 +231,9 @@ if ((bb_demo)); then
         if ((full_demo)); then
             cat "$repo/experiments/minimal-userspace/rootfs-busybox-full.list" >> "$t/demo.list"
         fi
+        if ((checksums)); then
+            printf 'slink /bin/sha256sum busybox 0777 0 0\n' >> "$t/demo.list"
+        fi
         if ((!no_snake)); then
             "$cache/tool/bin/i686-linux-gcc" -Os -static -s -march=i486 -Wl,--build-id=none \
                 -ffile-prefix-map="$repo"=. -o "$t/snake.elf" \
@@ -235,12 +273,28 @@ if ((bb_demo)); then
     fi
 fi
 if ((tiny_userspace)); then
-    mkdir -p "$t/root/bin"
-    TINY_CACHE="$cache" bash "$repo/experiments/minimal-userspace/build.sh" "$t/root"
-    touch -d "@$SOURCE_DATE_EPOCH" "$t/root/bin/tinybox"
-    cc -O2 "$t/src/usr/gen_init_cpio.c" -o "$t/gen_init_cpio"
-    (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" \
-        "$repo/experiments/minimal-userspace/rootfs.list" > kernel/rootfs.cpio)
+    if ((single_init)); then
+        "${CROSS_COMPILE}gcc" -m32 -c "$repo/experiments/minibase/single-init-486.S" -o "$t/init.o"
+        "${CROSS_COMPILE}ld" -m elf_i386 -z noseparate-code --build-id=none -s "$t/init.o" -o "$t/init-linked.elf"
+        "${CROSS_COMPILE}objcopy" --strip-section-headers "$t/init-linked.elf" "$t/init.elf"
+        if ((!single_file_rootfs)); then
+            touch -d "@$SOURCE_DATE_EPOCH" "$t/init.elf"
+            printf 'file /init init.elf 0755 0 0\n' > "$t/init.list"
+            rootfs_list="$t/init.list"
+        fi
+    elif [[ -n $minibase ]]; then
+        MINIBASE_EXTRAS="$pareto" bash "$repo/experiments/minibase/build-userspace.sh" "$t/root" "$minibase"
+        find "$t/root" -type f -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
+        rootfs_list="$t/root/rootfs.list"
+    else
+        TINY_CACHE="$cache" bash "$repo/experiments/minimal-userspace/build.sh" "$t/root"
+        touch -d "@$SOURCE_DATE_EPOCH" "$t/root/bin/tinybox"
+        rootfs_list="$repo/experiments/minimal-userspace/rootfs.list"
+    fi
+    if ((!single_file_rootfs)); then
+        cc -O2 "$t/src/usr/gen_init_cpio.c" -o "$t/gen_init_cpio"
+        (cd "$t"; ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" "$rootfs_list" > kernel/rootfs.cpio)
+    fi
 fi
 if ((elf_stage)); then
     if ((!tiny_userspace)) && ((!bb_demo)); then
@@ -269,6 +323,23 @@ if ((tiny486)); then
     if ((cache_lab)); then
         cat "$syscall_allow" "$repo/experiments/kernel-elf/syscall-keep-486-cache-lab.extra" > "$t/cache-syscalls.txt"
         syscall_allow="$t/cache-syscalls.txt"
+    fi
+    if ((single_init)); then
+        syscall_allow="$repo/experiments/minibase/syscalls-single-486.txt"
+    elif ((minibase_lean)); then
+        syscall_allow="$repo/experiments/minibase/syscalls-pipeline.txt"
+    elif [[ $minibase == cmd ]]; then
+        syscall_allow="$repo/experiments/minibase/syscalls-cmd.txt"
+    elif [[ -n $minibase ]]; then
+        {
+            cat "$syscall_allow"
+            if [[ $minibase == pipeline ]]; then
+                printf '1\n' # Minibase startup uses the i386 exit syscall.
+            else
+                cat "$repo/experiments/minibase/syscalls-workbench.extra"
+            fi
+        } > "$t/minibase-syscalls.txt"
+        syscall_allow="$t/minibase-syscalls.txt"
     fi
     for name in 05-kexec-e820 06-drop-unused-firmware-map 07-disable-f00f-on-486 \
                 08-omit-intel-tlb-probe-for-486 10-omit-intel-init-for-486 \
@@ -315,6 +386,24 @@ if ((tiny486)); then
             python3 "$repo/scripts/specialize-486-no-video-setup.py" "$t/src"
         fi
     fi
+    if ((pareto)); then
+        boot_flags=()
+        if ((minibase_lean || single_init)); then
+            (cd "$t/src"; git apply --no-index "$repo/experiments/kernel-elf/patches/12-disable-16-byte-alignment-for-size.patch")
+        fi
+        if ((single_init)); then
+            boot_flags+=(--single-init)
+            if ((single_file_rootfs)); then
+                boot_flags+=(--builtin-init "$t/init.elf")
+            fi
+            if ((direct_init)); then
+                boot_flags+=(--direct-init)
+            fi
+        elif ((minibase_lean)); then
+            boot_flags+=(--lean)
+        fi
+        python3 "$repo/scripts/specialize-486-pareto.py" "$t/src" "${boot_flags[@]}"
+    fi
     cp "$repo/config/kernel-486.fragment" "$t/kernel/kernel-486.fragment"
     if ((text_stage)); then
         cat "$repo/config/kernel-486-text.fragment" >> "$t/kernel/kernel-486.fragment"
@@ -333,6 +422,19 @@ if ((tiny486)); then
     fi
     if ((cache_lab)); then
         printf 'CONFIG_COMPAT_32BIT_TIME=y\n' >> "$t/kernel/kernel-486.fragment"
+    fi
+    if ((single_init)); then
+        printf 'CONFIG_X86_IOPL_IOPERM=y\n# CONFIG_TTY is not set\n' >> "$t/kernel/kernel-486.fragment"
+        if ((single_file_rootfs)); then
+            printf '# CONFIG_BLK_DEV_INITRD is not set\n' >> "$t/kernel/kernel-486.fragment"
+        fi
+        if ((direct_init)); then
+            printf '# CONFIG_BINFMT_ELF is not set\n' >> "$t/kernel/kernel-486.fragment"
+        fi
+    elif [[ $minibase == workbench ]]; then
+        printf 'CONFIG_PROC_FS=y\nCONFIG_SIGNALFD=y\nCONFIG_COMPAT_32BIT_TIME=y\n' >> "$t/kernel/kernel-486.fragment"
+    elif [[ $minibase == cmd ]]; then
+        printf 'CONFIG_SIGNALFD=y\nCONFIG_COMPAT_32BIT_TIME=y\n' >> "$t/kernel/kernel-486.fragment"
     fi
     "$t/src/scripts/kconfig/merge_config.sh" -m -O "$t/kernel" \
         "$t/kernel/.config" "$t/kernel/kernel-486.fragment"
@@ -385,6 +487,16 @@ EOF
 fi
 kmake() { make -C "$t/src" O="$t/kernel" KCFLAGS=-Oz XZ="$encoder" "$@"; }
 kmake olddefconfig
+if ((single_init)); then
+    grep -Fxq 'CONFIG_X86_IOPL_IOPERM=y' "$t/kernel/.config"
+    grep -Fxq '# CONFIG_TTY is not set' "$t/kernel/.config"
+fi
+if ((single_file_rootfs)); then
+    grep -Fxq '# CONFIG_BLK_DEV_INITRD is not set' "$t/kernel/.config"
+fi
+if ((direct_init)); then
+    grep -Fxq '# CONFIG_BINFMT_ELF is not set' "$t/kernel/.config"
+fi
 if ((net_demo)); then
     grep -Fxq 'CONFIG_NE2K_PCI=y' "$t/kernel/.config"
     grep -Fxq 'CONFIG_PACKET=y' "$t/kernel/.config"
@@ -431,6 +543,20 @@ if [[ $mode != release-tuned ]]; then
     grep -Fxq 'CONFIG_INSTRUCTION_DECODER=y' "$t/kernel/.config"
 fi
 kmake -j"${JOBS:-$(nproc)}" bzImage
+if ((direct_init)); then
+    grep -Eq ' tiny_load_init$' "$t/kernel/System.map"
+    if grep -Eq ' (load_elf_binary|populate_single_init|prepare_namespace)$' "$t/kernel/System.map"; then
+        echo 'The direct init kernel retained a file-based init or disk-root path' >&2
+        exit 1
+    fi
+fi
+if ((single_file_rootfs)); then
+    if grep -Eq ' (unpack_to_rootfs|memory_open|misc_init|__ia32_sys_(mount_setattr|pselect6|waitid))$' \
+            "$t/kernel/System.map"; then
+        echo 'The one-shot kernel retained an omitted initramfs, character-device, or syscall path' >&2
+        exit 1
+    fi
+fi
 if ((cache_lab)); then
     for handler in munmap mlock sched_setaffinity sched_getaffinity clock_gettime32 clock_gettime; do
         grep -Eq " __ia32_sys_${handler}$" "$t/kernel/System.map" || {
@@ -453,6 +579,9 @@ if ((tiny486)); then
             text_check=()
         else
             text_check=(--require-cut)
+            if ((single_init)); then
+                text_check+=(--without-uart)
+            fi
             ((text_stage < 4)) || text_check+=(--require-no-ramfs-throttle)
             if ((text_stage >= 5)); then
                 text_check+=(--require-no-mitigations)
@@ -467,7 +596,11 @@ if ((tiny486)); then
         fi
         python3 "$repo/scripts/check-text-link.py" "$t/kernel" "${text_check[@]}"
     fi
-    python3 "$repo/scripts/account-kernel-elf.py" "$t/kernel" > "$out/sections.tsv"
+    account_flags=()
+    if ((single_file_rootfs)); then
+        account_flags+=(--init-elf "$t/init.elf")
+    fi
+    python3 "$repo/scripts/account-kernel-elf.py" "${account_flags[@]}" "$t/kernel" > "$out/sections.tsv"
     "${CROSS_COMPILE}nm" -S "$t/kernel/vmlinux" | \
         python3 "$repo/scripts/list-text-symbols.py" > "$out/function-sizes.tsv"
 fi
@@ -483,8 +616,17 @@ if ((tiny486)); then
         cp "$t/bb/.config" "$out/busybox.config"
     fi
     if ((tiny_userspace)); then
-        cp "$t/root/bin/tinybox" "$out/tinybox.elf"
-        cp "$t/kernel/rootfs.cpio" "$out/rootfs.cpio"
+        if ((single_init)); then
+            cp "$t/init.elf" "$out/init.elf"
+        elif [[ -z $minibase || $minibase == pipeline ]]; then
+            cp "$t/root/bin/tinybox" "$out/tinybox.elf"
+        fi
+        if [[ -n $minibase ]]; then
+            cp "$t/root/Minibase-COPYING" "$out/Minibase-COPYING"
+        fi
+        if ((!single_file_rootfs)); then
+            cp "$t/kernel/rootfs.cpio" "$out/rootfs.cpio"
+        fi
     fi
     if ((bb_demo)); then
         cp "$t/busybox.elf" "$out/busybox.elf"
@@ -531,16 +673,40 @@ fi
 if ((tiny486)); then
     if ((cache_lab)); then
         : # This profile is built and inspected without starting QEMU.
+    elif ((single_init)); then
+        for ram in 4 3; do
+            log="$out/serial.txt"
+            [[ $ram == 4 ]] || log="$out/serial-${ram}MiB.txt"
+            python3 "$repo/experiments/minibase/footprint-smoke.py" single-init-486 "$out/bzImage" \
+                --ram "$ram" --log "$log"
+        done
+    elif [[ $minibase == workbench || $minibase == cmd ]]; then
+        smoke_flags=(--kernel-version 6.1.192)
+        if [[ $minibase == cmd ]]; then
+            smoke_flags+=(--cmd-only)
+        fi
+        if ((pareto)); then
+            smoke_flags+=(--extra-tools)
+        fi
+        smoke="$repo/experiments/minibase/smoke.py"
+        python3 "$smoke" "$out/bzImage" "${smoke_flags[@]}" --ram 4 --log "$out/serial.txt"
+        python3 "$smoke" "$out/bzImage" "${smoke_flags[@]}" --ram 3 --log "$out/serial-3MiB.txt"
     elif ((desktop_demo)); then
         bash "$repo/scripts/build-desktop-games.sh" "$repo/dist/desktop-apps" > "$out/desktop-app-sizes.txt"
         python3 "$repo/scripts/desktop-smoke.py" "$out" --ram 6 --cpu 486 --apps "$repo/dist/desktop-apps" --log "$out/desktop-smoke.log" || exit $?
     elif ((ash_demo)); then
         python3 "$repo/scripts/smoke.py" "$out" --ram 16 --cpu 486 --full-demo --log "$out/full-demo-serial.txt" || exit $?
+    elif ((pareto && bb_demo && !cache_lab)); then
+        python3 "$repo/scripts/smoke.py" "$out" --ram 4 --cpu 486 --full-demo --log "$out/serial.txt"
     else
         python3 "$repo/scripts/smoke.py" "$out" --ram 4 --cpu 486 --log "$out/serial.txt" || exit $?
     fi
-    if ((noearlycon && !ash_demo && !cache_lab)); then
-        python3 "$repo/scripts/smoke.py" "$out" --ram 3 --cpu 486 --log "$out/serial-3MiB.txt" || exit $?
+    if ((noearlycon && !ash_demo && !cache_lab && !single_init)) && [[ $minibase != workbench && $minibase != cmd ]]; then
+        smoke_flags=()
+        if ((pareto && bb_demo)); then
+            smoke_flags+=(--full-demo)
+        fi
+        python3 "$repo/scripts/smoke.py" "$out" --ram 3 --cpu 486 "${smoke_flags[@]}" --log "$out/serial-3MiB.txt" || exit $?
     fi
     if ((net_demo)) && ((!desktop_demo)); then
         python3 "$repo/scripts/ram-sweep.py" "$out" --max 8 --jobs 1 --timeout 5 \
@@ -557,7 +723,10 @@ if ((tiny486)); then
         [[ ! -f full-demo-serial.txt ]] || files+=(full-demo-serial.txt); \
         [[ ! -f showcase-serial.txt ]] || files+=(showcase-serial.txt); \
         [[ ! -f serial-3MiB.txt ]] || files+=(serial-3MiB.txt); \
-        if [[ -f tinybox.elf ]]; then files+=(tinybox.elf rootfs.cpio); fi; \
+        if ((single_init)); then files+=(init.elf); fi; \
+        if [[ -f tinybox.elf ]]; then files+=(tinybox.elf); fi; \
+        if [[ -n $minibase ]]; then files+=(Minibase-COPYING); fi; \
+        if ((tiny_userspace && !single_file_rootfs)); then files+=(rootfs.cpio); fi; \
         if [[ -f ashdemo.profile ]]; then files+=(busybox.elf rootfs.cpio busybox-ashdemo.fragment busybox.config); \
         [[ ! -f snake.elf ]] || files+=(snake.elf); \
         elif [[ -f busybox.elf ]]; then files+=(busybox.elf ramapp.elf rootfs.cpio busybox-demo.fragment); fi; \

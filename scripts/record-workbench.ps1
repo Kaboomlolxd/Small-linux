@@ -2,12 +2,14 @@
 param(
     [switch]$Terminal,
     [string]$RunDir,
-    [string]$Distro = 'FedoraLinux-43',
+    [string]$Distro,
     [int]$Ram = 6
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$wslArgs = @()
+if ($Distro) { $wslArgs = @('-d', $Distro) }
 
 if ($Terminal) {
     $Host.UI.RawUI.WindowTitle = Split-Path -Leaf $RunDir
@@ -27,10 +29,10 @@ if ($Terminal) {
         if (!(Test-Path (Join-Path $RunDir 'go'))) { throw 'Screen capture did not start' }
         Push-Location $root
         try {
-            & wsl.exe -d $Distro -- python3 scripts/smoke.py experiments/kernel-elf/elf-486-netdemo --cpu 486 --ram $Ram --full-demo --try-internet --live
+            & wsl.exe @wslArgs -- python3 scripts/smoke.py experiments/kernel-elf/elf-486-netdemo --cpu 486 --ram $Ram --full-demo --try-internet --live
             $rc = $LASTEXITCODE
             if ($rc -eq 0) {
-                & wsl.exe -d $Distro -- python3 scripts/xmodem-smoke.py experiments/kernel-elf/elf-486-netdemo experiments/kernel-elf/elf-486-netdemo/upload-probe.elf --cpu 486 --ram $Ram --live
+                & wsl.exe @wslArgs -- python3 scripts/xmodem-smoke.py experiments/kernel-elf/elf-486-netdemo experiments/kernel-elf/elf-486-netdemo/upload-probe.elf --cpu 486 --ram $Ram --live
                 $rc = $LASTEXITCODE
             }
         } finally { Pop-Location }
@@ -49,11 +51,13 @@ $title = 'Tiny Linux QEMU ' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $RunDir = Join-Path ([IO.Path]::GetTempPath()) $title
 New-Item -ItemType Directory -Path $RunDir | Out-Null
 
-$child = Start-Process conhost.exe -ArgumentList @(
+$childArgs = @(
     'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
     '-File', ('"' + $PSCommandPath + '"'), '-Terminal',
-    '-RunDir', ('"' + $RunDir + '"'), '-Distro', ('"' + $Distro + '"'), '-Ram', $Ram
-) -PassThru
+    '-RunDir', ('"' + $RunDir + '"'), '-Ram', $Ram
+)
+if ($Distro) { $childArgs += @('-Distro', ('"' + $Distro + '"')) }
+$child = Start-Process conhost.exe -ArgumentList $childArgs -PassThru
 
 $recorder = $null
 try {

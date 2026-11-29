@@ -1,0 +1,11 @@
+# Minibase startup and the TinyBox shell, cat and wc -c.
+1
+2
+3
+4
+5
+6
+11
+42
+63
+114

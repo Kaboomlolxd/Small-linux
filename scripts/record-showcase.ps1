@@ -4,12 +4,14 @@ param(
     [switch]$TerminalOnly,
     [switch]$ShowVga,
     [string]$RunDir,
-    [string]$Distro = 'FedoraLinux-43',
+    [string]$Distro,
     [int]$Ram = 6
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$wslArgs = @()
+if ($Distro) { $wslArgs = @('-d', $Distro) }
 $output = Join-Path $root $(if ($TerminalOnly) { 'dist/demo-video/tiny-linux-terminal-full.mp4' } else { 'dist/demo-video/tiny-linux-showcase.mp4' })
 
 if ($Terminal) {
@@ -33,9 +35,10 @@ if ($Terminal) {
         Push-Location $root
         try {
             $profile = if ($TerminalOnly) { 'experiments/kernel-elf/elf-486-full-nosnake-showcase' } else { 'experiments/kernel-elf/elf-486-full-vga' }
-            $smokeArgs = @('scripts/smoke.py', $profile, '--cpu', '486', '--ram', "$Ram", '--full-demo', '--showcase-dir', 'dist/games', '--log', 'experiments/kernel-elf/elf-486-full-nosnake-showcase/showcase-serial.txt', '--live')
+            $log = 'dist/demo-video/' + [IO.Path]::GetFileNameWithoutExtension($output) + '-serial.txt'
+            $smokeArgs = @('scripts/smoke.py', $profile, '--cpu', '486', '--ram', "$Ram", '--full-demo', '--showcase-dir', 'dist/games', '--log', $log, '--live')
             if ($ShowVga) { $smokeArgs += '--show-vga' }
-            & wsl.exe -d $Distro -- python3 @smokeArgs
+            & wsl.exe @wslArgs -- python3 @smokeArgs
             $rc = $LASTEXITCODE
         } finally { Pop-Location }
     } finally {
@@ -51,15 +54,16 @@ New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 $title = 'Tiny Linux Showcase ' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $RunDir = Join-Path ([IO.Path]::GetTempPath()) $title
 New-Item -ItemType Directory -Path $RunDir | Out-Null
-$displayHelp = (& wsl.exe -d $Distro -- qemu-system-i386 -display help 2>&1 | Out-String)
+$displayHelp = (& wsl.exe @wslArgs -- qemu-system-i386 -display help 2>&1 | Out-String)
 $showVga = !$TerminalOnly -and ($displayHelp -match '(?m)^\s*(gtk|sdl|cocoa)\s*$')
 $captureInput = if ($showVga) { 'desktop' } else { 'title=' + $title }
 
 $childArgs = @(
     'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
     '-File', ('"' + $PSCommandPath + '"'), '-Terminal',
-    '-RunDir', ('"' + $RunDir + '"'), '-Distro', ('"' + $Distro + '"'), '-Ram', $Ram
+    '-RunDir', ('"' + $RunDir + '"'), '-Ram', $Ram
 )
+if ($Distro) { $childArgs += @('-Distro', ('"' + $Distro + '"')) }
 if ($showVga) { $childArgs += '-ShowVga' }
 if ($TerminalOnly) { $childArgs += '-TerminalOnly' }
 $child = Start-Process conhost.exe -ArgumentList $childArgs -PassThru

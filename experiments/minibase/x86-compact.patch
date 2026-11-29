@@ -1,0 +1,374 @@
+--- a/arch/x86/Kconfig
++++ b/arch/x86/Kconfig
+@@ -244,7 +244,7 @@
+ 	select HAVE_FUNCTION_GRAPH_TRACER	if X86_32 || (X86_64 && DYNAMIC_FTRACE)
+ 	select HAVE_FUNCTION_TRACER
+ 	select HAVE_GCC_PLUGINS
+-	select HAVE_HW_BREAKPOINT
++	select HAVE_HW_BREAKPOINT if PERF_EVENTS
+ 	select HAVE_IOREMAP_PROT
+ 	select HAVE_IRQ_EXIT_ON_IRQ_STACK	if X86_64
+ 	select HAVE_IRQ_TIME_ACCOUNTING
+@@ -262,7 +262,7 @@
+ 	select HAVE_KRETPROBES
+ 	select HAVE_RETHOOK
+ 	select HAVE_LIVEPATCH			if X86_64
+-	select HAVE_MIXED_BREAKPOINTS_REGS
++	select HAVE_MIXED_BREAKPOINTS_REGS if PERF_EVENTS
+ 	select HAVE_MOD_ARCH_SPECIFIC
+ 	select HAVE_MOVE_PMD
+ 	select HAVE_MOVE_PUD
+@@ -313,7 +313,7 @@
+ 	select NUMA_MEMBLKS			if NUMA
+ 	select PCI_DOMAINS			if PCI
+ 	select PCI_LOCKLESS_CONFIG		if PCI
+-	select PERF_EVENTS
++	select PERF_EVENTS if !X86_MINIBASE_SMALL
+ 	select RTC_LIB
+ 	select RTC_MC146818_LIB
+ 	select SPARSE_IRQ
+@@ -325,7 +325,7 @@
+ 	select HAVE_ARCH_KCSAN			if X86_64
+ 	select PROC_PID_ARCH_STATUS		if PROC_FS
+ 	select HAVE_ARCH_NODE_DEV_GROUP		if X86_SGX
+-	select FUNCTION_ALIGNMENT_16B		if X86_64 || X86_ALIGNMENT_16
++	select FUNCTION_ALIGNMENT_16B		if X86_64 || (X86_ALIGNMENT_16 && !X86_MINIBASE_SMALL)
+ 	select FUNCTION_ALIGNMENT_4B
+ 	imply IMA_SECURE_AND_OR_TRUSTED_BOOT    if EFI
+ 	select HAVE_DYNAMIC_FTRACE_NO_PATCHABLE
+@@ -335,9 +335,16 @@
+ 	select ARCH_SUPPORTS_SCHED_CLUSTER	if SMP
+ 	select ARCH_SUPPORTS_SCHED_MC		if SMP
+ 
++config X86_MINIBASE_SMALL
++	bool "Build the small Minibase QEMU kernel"
++	depends on X86_32 && EXPERT && !SMP && !RELOCATABLE && !X86_PAE
++	help
++	  Omit perf and hardware watchpoints, and use 4-byte function alignment.
++	  Intended for the single-vCPU serial workbench.
++
+ config INSTRUCTION_DECODER
+ 	def_bool y
+-	depends on KPROBES || PERF_EVENTS || UPROBES
++	depends on KPROBES || PERF_EVENTS || UPROBES || X86_MINIBASE_SMALL
+ 
+ config OUTPUT_FORMAT
+ 	string
+--- a/arch/x86/include/asm/debugreg.h
++++ b/arch/x86/include/asm/debugreg.h
+@@ -118,12 +118,17 @@
+ 	set_debugreg(0UL, 3);
+ }
+ 
++#ifdef CONFIG_HAVE_HW_BREAKPOINT
+ static __always_inline bool hw_breakpoint_active(void)
+ {
+ 	return __this_cpu_read(cpu_dr7) & DR_GLOBAL_ENABLE_MASK;
+ }
+ 
+ extern void hw_breakpoint_restore(void);
++#else
++static __always_inline bool hw_breakpoint_active(void) { return false; }
++static inline void hw_breakpoint_restore(void) { }
++#endif
+ 
+ static __always_inline unsigned long local_db_save(void)
+ {
+--- a/arch/x86/kernel/Makefile
++++ b/arch/x86/kernel/Makefile
+@@ -83,7 +83,8 @@
+ obj-$(CONFIG_SYSFS)	+= ksysfs.o
+ obj-y			+= bootflag.o e820.o
+ obj-y			+= pci-dma.o quirks.o kdebugfs.o
+-obj-y			+= alternative.o i8253.o hw_breakpoint.o
++obj-y			+= alternative.o i8253.o
++obj-$(CONFIG_HAVE_HW_BREAKPOINT) += hw_breakpoint.o
+ obj-y			+= tsc.o tsc_msr.o io_delay.o rtc.o
+ obj-y			+= resource.o
+ obj-y			+= irqflags.o
+--- a/arch/x86/kernel/ptrace.c
++++ b/arch/x86/kernel/ptrace.c
+@@ -468,6 +468,7 @@
+ 	return ret;
+ }
+ 
++#ifdef CONFIG_HAVE_HW_BREAKPOINT
+ static void ptrace_triggered(struct perf_event *bp,
+ 			     struct perf_sample_data *data,
+ 			     struct pt_regs *regs)
+@@ -685,6 +686,22 @@
+ 	}
+ 	return rc;
+ }
++
++#else
++static unsigned long ptrace_get_debugreg(struct task_struct *tsk, int n)
++{
++	return n == 6 ? tsk->thread.virtual_dr6 ^ DR6_RESERVED : 0;
++}
++
++static int ptrace_set_debugreg(struct task_struct *tsk, int n, unsigned long val)
++{
++	if (n != 6)
++		return -EIO;
++
++	tsk->thread.virtual_dr6 = val ^ DR6_RESERVED;
++	return 0;
++}
++#endif
+ 
+ /*
+  * These access the current or another (stopped) task's io permission
+--- a/arch/x86/mm/cpu_entry_area.c
++++ b/arch/x86/mm/cpu_entry_area.c
+@@ -104,7 +104,7 @@
+ 
+ static void __init percpu_setup_debug_store(unsigned int cpu)
+ {
+-#ifdef CONFIG_CPU_SUP_INTEL
++#if defined(CONFIG_CPU_SUP_INTEL) && defined(CONFIG_PERF_EVENTS)
+ 	unsigned int npages;
+ 	void *cea;
+ 
+--- a/arch/x86/mm/fault.c
++++ b/arch/x86/mm/fault.c
+@@ -33,6 +33,7 @@
+ #include <asm/kvm_para.h>		/* kvm_handle_async_pf		*/
+ #include <asm/vdso.h>			/* fixup_vdso_exception()	*/
+ #include <asm/irq_stack.h>
++#include <asm/stacktrace.h>
+ #include <asm/fred.h>
+ #include <asm/sev.h>			/* snp_dump_hva_rmpentry()	*/
+ 
+--- a/arch/x86/kernel/process_32.c
++++ b/arch/x86/kernel/process_32.c
+@@ -41,6 +41,7 @@
+ 
+ #include <asm/ldt.h>
+ #include <asm/processor.h>
++#include <asm/stacktrace.h>
+ #include <asm/fpu/sched.h>
+ #include <asm/desc.h>
+ 
+--- a/arch/x86/include/asm/perf_event.h
++++ b/arch/x86/include/asm/perf_event.h
+@@ -578,57 +578,57 @@
+ static inline int forward_event_to_ibs(struct perf_event *event) { return -ENOENT; }
+ #endif
+ 
+-#ifdef CONFIG_PERF_EVENTS
+-extern void perf_events_lapic_init(void);
+-
+-/*
+- * Abuse bits {3,5} of the cpu eflags register. These flags are otherwise
+- * unused and ABI specified to be 0, so nobody should care what we do with
+- * them.
+- *
+- * EXACT - the IP points to the exact instruction that triggered the
+- *         event (HW bugs exempt).
+- * VM    - original X86_VM_MASK; see set_linear_ip().
+- */
+-#define PERF_EFLAGS_EXACT	(1UL << 3)
+-#define PERF_EFLAGS_VM		(1UL << 5)
+-
+-struct pt_regs;
+-struct x86_perf_regs {
+-	struct pt_regs	regs;
+-	u64		*xmm_regs;
+-};
+-
+-extern unsigned long perf_arch_instruction_pointer(struct pt_regs *regs);
+-extern unsigned long perf_arch_misc_flags(struct pt_regs *regs);
+-extern unsigned long perf_arch_guest_misc_flags(struct pt_regs *regs);
+-#define perf_arch_misc_flags(regs)	perf_arch_misc_flags(regs)
+-#define perf_arch_guest_misc_flags(regs)	perf_arch_guest_misc_flags(regs)
+-
+-#include <asm/stacktrace.h>
+-
+-/*
+- * We abuse bit 3 from flags to pass exact information, see
+- * perf_arch_misc_flags() and the comment with PERF_EFLAGS_EXACT.
+- */
+-#define perf_arch_fetch_caller_regs(regs, __ip)		{	\
+-	(regs)->ip = (__ip);					\
+-	(regs)->sp = (unsigned long)__builtin_frame_address(0);	\
+-	(regs)->cs = __KERNEL_CS;				\
+-	regs->flags = 0;					\
+-}
+-
+-struct perf_guest_switch_msr {
+-	unsigned msr;
+-	u64 host, guest;
+-};
+-
+ struct x86_pmu_lbr {
+ 	unsigned int	nr;
+ 	unsigned int	from;
+ 	unsigned int	to;
+ 	unsigned int	info;
+ 	bool		has_callstack;
++};
++
++#ifdef CONFIG_PERF_EVENTS
++extern void perf_events_lapic_init(void);
++
++/*
++ * Abuse bits {3,5} of the cpu eflags register. These flags are otherwise
++ * unused and ABI specified to be 0, so nobody should care what we do with
++ * them.
++ *
++ * EXACT - the IP points to the exact instruction that triggered the
++ *         event (HW bugs exempt).
++ * VM    - original X86_VM_MASK; see set_linear_ip().
++ */
++#define PERF_EFLAGS_EXACT	(1UL << 3)
++#define PERF_EFLAGS_VM		(1UL << 5)
++
++struct pt_regs;
++struct x86_perf_regs {
++	struct pt_regs	regs;
++	u64		*xmm_regs;
++};
++
++extern unsigned long perf_arch_instruction_pointer(struct pt_regs *regs);
++extern unsigned long perf_arch_misc_flags(struct pt_regs *regs);
++extern unsigned long perf_arch_guest_misc_flags(struct pt_regs *regs);
++#define perf_arch_misc_flags(regs)	perf_arch_misc_flags(regs)
++#define perf_arch_guest_misc_flags(regs)	perf_arch_guest_misc_flags(regs)
++
++#include <asm/stacktrace.h>
++
++/*
++ * We abuse bit 3 from flags to pass exact information, see
++ * perf_arch_misc_flags() and the comment with PERF_EFLAGS_EXACT.
++ */
++#define perf_arch_fetch_caller_regs(regs, __ip)		{	\
++	(regs)->ip = (__ip);					\
++	(regs)->sp = (unsigned long)__builtin_frame_address(0);	\
++	(regs)->cs = __KERNEL_CS;				\
++	regs->flags = 0;					\
++}
++
++struct perf_guest_switch_msr {
++	unsigned msr;
++	u64 host, guest;
+ };
+ 
+ extern void perf_get_x86_pmu_capability(struct x86_pmu_capability *cap);
+--- a/arch/x86/kernel/alternative.c
++++ b/arch/x86/kernel/alternative.c
+@@ -7,6 +7,7 @@
+ #include <linux/memory.h>
+ #include <linux/execmem.h>
+ #include <linux/cleanup.h>
++#include <linux/kdebug.h>
+ #include <linux/kgdb.h>
+ #include <linux/mmap_lock.h>
+ 
+--- a/arch/x86/include/asm/pgtable_32.h
++++ b/arch/x86/include/asm/pgtable_32.h
+@@ -72,4 +72,11 @@
+  */
+ #define LOWMEM_PAGES ((((_ULL(2)<<31) - __PAGE_OFFSET) >> PAGE_SHIFT))
+ 
++#if defined(CONFIG_X86_MINIBASE_SMALL) && !defined(CONFIG_MICROCODE_INITRD32)
++/* Early tables only cover the image. The normal direct map grows later. */
++#define EARLY32_TABLE_PAGES PAGE_TABLE_SIZE((32 * 1024 * 1024) / PAGE_SIZE)
++#else
++#define EARLY32_TABLE_PAGES PAGE_TABLE_SIZE(LOWMEM_PAGES)
++#endif
++
+ #endif /* _ASM_X86_PGTABLE_32_H */
+--- a/arch/x86/kernel/head_32.S
++++ b/arch/x86/kernel/head_32.S
+@@ -44,14 +44,7 @@
+ #define X86_CAPABILITY	new_cpu_data+CPUINFO_x86_capability
+ #define X86_VENDOR_ID	new_cpu_data+CPUINFO_x86_vendor_id
+ 
+-/*
+- * Worst-case size of the kernel mapping we need to make:
+- * a relocatable kernel can live anywhere in lowmem, so we need to be able
+- * to map all of lowmem.
+- */
+-KERNEL_PAGES = LOWMEM_PAGES
+-
+-INIT_MAP_SIZE = PAGE_TABLE_SIZE(KERNEL_PAGES) * PAGE_SIZE
++INIT_MAP_SIZE = EARLY32_TABLE_PAGES * PAGE_SIZE
+ RESERVE_BRK(pagetables, INIT_MAP_SIZE)
+ 
+ /*
+--- a/arch/x86/kernel/head32.c
++++ b/arch/x86/kernel/head32.c
+@@ -128,7 +128,7 @@
+ void __init __no_stack_protector mk_early_pgtbl_32(void)
+ {
+ 	/* Enough space to fit pagetables for the low memory linear map */
+-	unsigned long limit = __pa_nodebug(_end) + (PAGE_TABLE_SIZE(LOWMEM_PAGES) << PAGE_SHIFT);
++	unsigned long limit = __pa_nodebug(_end) + (EARLY32_TABLE_PAGES << PAGE_SHIFT);
+ 	pte_t pte, *ptep = (pte_t *)__pa_nodebug(__brk_base);
+ 	struct boot_params __maybe_unused *params;
+ 	pl2_t *pl2p = (pl2_t *)__pa_nodebug(pl2_base);
+--- a/arch/x86/kernel/vmlinux.lds.S
++++ b/arch/x86/kernel/vmlinux.lds.S
+@@ -392,6 +392,11 @@
+ 	. = ALIGN(PAGE_SIZE);		/* keep VO_INIT_SIZE page aligned */
+ 	_end = .;
+ 	__pi__end = .;
++#ifdef CONFIG_X86_MINIBASE_SMALL
++	/* The 32-bit non-PAE boot table reservation covers the first 32 MiB. */
++	ASSERT(_end - LOAD_OFFSET + 32 * 1024 <= 32 * 1024 * 1024,
++	       "Minibase image exceeds the early page-table reservation")
++#endif
+ 
+ #ifdef CONFIG_AMD_MEM_ENCRYPT
+ 	/*
+--- a/arch/x86/boot/Makefile
++++ b/arch/x86/boot/Makefile
+@@ -22,10 +22,11 @@
+ 
+ setup-y		+= a20.o bioscall.o cmdline.o copy.o cpu.o cpuflags.o cpucheck.o
+ setup-y		+= early_serial_console.o edd.o header.o main.o memory.o
+-setup-y		+= pm.o pmjump.o printf.o regs.o string.o tty.o video.o
+-setup-y		+= video-mode.o version.o
++setup-y		+= pm.o pmjump.o printf.o regs.o string.o tty.o version.o
+ setup-$(CONFIG_X86_APM_BOOT) += apm.o
+ 
++ifeq ($(CONFIG_X86_MINIBASE_SMALL),)
++setup-y		+= video.o video-mode.o
+ # The link order of the video-*.o modules can matter.  In particular,
+ # video-vga.o *must* be listed first, followed by video-vesa.o.
+ # Hardware-specific drivers should follow in the order they should be
+@@ -33,6 +34,7 @@
+ setup-y		+= video-vga.o
+ setup-y		+= video-vesa.o
+ setup-y		+= video-bios.o
++endif
+ 
+ targets		+= $(setup-y)
+ hostprogs	+= mkcpustr
+--- a/arch/x86/boot/main.c
++++ b/arch/x86/boot/main.c
+@@ -173,8 +173,9 @@
+ 	query_edd();
+ #endif
+ 
+-	/* Set the video mode */
+-	set_video();
++	/* Set the video mode for profiles that use a display. */
++	if (!IS_ENABLED(CONFIG_X86_MINIBASE_SMALL))
++		set_video();
+ 
+ 	/* Do the last things and invoke protected mode */
+ 	go_to_protected_mode();
+--- a/arch/x86/boot/compressed/Makefile
++++ b/arch/x86/boot/compressed/Makefile
+@@ -24,7 +24,8 @@
+ # case of cross compiling, as it has the '--target=' flag, which is needed to
+ # avoid errors with '-march=i386', and future flags may depend on the target to
+ # be valid.
+-KBUILD_CFLAGS := -m$(BITS) -O2 $(CLANG_FLAGS)
++minibase-opt := $(if $(CONFIG_X86_MINIBASE_SMALL),-Os,-O2)
++KBUILD_CFLAGS := -m$(BITS) $(minibase-opt) $(CLANG_FLAGS)
+ KBUILD_CFLAGS += -std=gnu11
+ KBUILD_CFLAGS += -fno-strict-aliasing -fPIE
+ KBUILD_CFLAGS += -fno-jump-tables

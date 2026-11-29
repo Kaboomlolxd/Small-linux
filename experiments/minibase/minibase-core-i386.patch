@@ -1,0 +1,54 @@
+--- a/lib/sys/timer.h
++++ b/lib/sys/timer.h
+@@ -57,7 +57,7 @@
+ 
+ inline static int sys_timerfd_create(int clockid, int flags)
+ {
+-	return syscall2(NR_timerfd, clockid, flags);
++	return syscall2(NR_timerfd_create, clockid, flags);
+ }
+ 
+ inline static int sys_timerfd_settime(int fd, int flags,
+--- a/src/wsupp/wifi_pskmgm.c
++++ b/src/wsupp/wifi_pskmgm.c
+@@ -1,6 +1,8 @@
+ #include <sys/file.h>
+ #include <sys/fpath.h>
+ #include <sys/fprop.h>
++#include <sys/ioctl.h>
++#include <bits/ioctl/tty.h>
+ 
+ #include <crypto/pbkdf2.h>
+ #include <nlusctl.h>
+@@ -30,9 +32,30 @@
+ 	int rd;
+ 	char* prompt = "Passphrase: ";
+ 
++	struct termios saved, hidden;
++	int tty = sys_ioctl(STDIN, TCGETS, &saved);
++
++	if(tty == 0) {
++		hidden = saved;
++		hidden.lflag &= ~(ECHO | ECHONL);
++		int ret = sys_ioctl(STDIN, TCSETS, &hidden);
++		if(ret < 0)
++			fail("hide passphrase", NULL, ret);
++	} else if(tty != -ENOTTY) {
++		fail("read terminal settings", NULL, tty);
++	}
++
+ 	sys_write(STDOUT, prompt, strlen(prompt));
+ 	rd = sys_read(STDIN, buf, len);
+-
++	if(tty == 0) {
++		int ret = sys_ioctl(STDIN, TCSETS, &saved);
++		if(ret < 0)
++			fail("restore terminal settings", NULL, ret);
++		sys_write(STDOUT, "\n", 1);
++	}
++
++	if(rd < 0)
++		fail("read passphrase", NULL, rd);
+ 	if(rd >= len)
+ 		fail("passphrase too long", NULL, 0);
+ 

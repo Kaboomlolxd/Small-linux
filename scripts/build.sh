@@ -12,7 +12,7 @@ case $profile in
 esac
 cache=${TINY_CACHE:-"$HOME/.cache/tiny-serial"}
 work=${TINY_WORK:-"$cache/work"}
-dest=$(realpath -m "${TINY_OUT:-"$repo/images"}/$profile")
+dest=$(realpath -m "${TINY_OUT:-"$repo/dist/images"}/$profile")
 jobs=${JOBS:-$(nproc)}
 [[ $work != *" "* && $cache != *" "* && $cache == /* && $work == /* ]] || { echo "Use absolute Linux build/cache paths without spaces" >&2; exit 2; }
 export PATH=/usr/local/bin:/usr/bin:/bin LC_ALL=C TZ=UTC

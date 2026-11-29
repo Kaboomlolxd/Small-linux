@@ -1,3 +1,11 @@
+#ifdef TINYBOX_MINIBASE
+#include "tinybox-minibase.h"
+#elif defined(TINYBOX_NOLIBC)
+#include <nolibc.h>
+#include "../minibase/nolibc-halt.h"
+#define open_read(path) open(path, O_RDONLY)
+#define execv(path, argv) execve(path, argv, environ)
+#else
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -7,11 +15,17 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#define open_read(path) open(path, O_RDONLY)
+#endif
 
-static const char *base(const char *s)
+static const char *base(char *s)
 {
+#ifdef TINYBOX_MINIBASE
+	return basename(s);
+#else
 	const char *p = strrchr(s, '/');
 	return p ? p + 1 : s;
+#endif
 }
 
 static int applet(const char *name, int argc, char **argv)
@@ -25,8 +39,15 @@ static int applet(const char *name, int argc, char **argv)
 			return n < 0;
 		}
 		for (int i = 1; i < argc; i++) {
-			int fd = open(argv[i], O_RDONLY);
-			if (fd < 0) { dprintf(2, "cat: %s: %s\n", argv[i], strerror(errno)); return 1; }
+			int fd = open_read(argv[i]);
+			if (fd < 0) {
+#ifdef TINYBOX_MINIBASE
+				warn(NULL, argv[i], fd);
+#else
+				dprintf(2, "cat: %s: %s\n", argv[i], strerror(errno));
+#endif
+				return 1;
+			}
 			ssize_t n;
 			while ((n = read(fd, buf, sizeof(buf))) > 0)
 				if (write(1, buf, n) != n) return 1;
@@ -37,18 +58,37 @@ static int applet(const char *name, int argc, char **argv)
 	}
 	if (!strcmp(name, "wc")) {
 		int bytes = argc == 2 && !strcmp(argv[1], "-c");
-		if (!bytes) { dprintf(2, "wc: only -c is supported\n"); return 1; }
+		if (!bytes) {
+#ifdef TINYBOX_MINIBASE
+			write_text(2, "wc: only -c is supported\n");
+#else
+			dprintf(2, "wc: only -c is supported\n");
+#endif
+			return 1;
+		}
 		char buf[512];
 		unsigned long count = 0;
 		ssize_t n;
 		while ((n = read(0, buf, sizeof(buf))) > 0) count += n;
 		if (n < 0) return 1;
+#ifdef TINYBOX_MINIBASE
+		return write_count(count);
+#else
 		return dprintf(1, "%lu\n", count) < 0;
+#endif
 	}
 	if (!strcmp(name, "echo")) {
+#ifdef TINYBOX_MINIBASE
+		for (int i = 1; argv[i]; i++) {
+			if ((i > 1 && write_text(1, " ")) || write_text(1, argv[i]))
+				return 1;
+		}
+		return write_text(1, "\n");
+#else
 		for (int i = 1; argv[i]; i++)
 			dprintf(1, "%s%s", i > 1 ? " " : "", argv[i]);
 		return dprintf(1, "\n") < 0;
+#endif
 	}
 	return -1;
 }
@@ -82,7 +122,11 @@ static int run_stage(char **argv, char *output, int input, int output_fd,
 		}
 		if (!strcmp(argv[0], "echo")) _exit(applet("echo", 0, argv));
 		char path[64];
+#ifdef TINYBOX_MINIBASE
+		command_path(path, sizeof(path), argv[0]);
+#else
 		snprintf(path, sizeof(path), "/bin/%s", argv[0]);
+#endif
 		execv(path, argv);
 		_exit(127);
 	}
@@ -110,7 +154,14 @@ static int shell(void)
 		if (!ac[0]) continue;
 		if (!strcmp(av[0][0], "exit")) return 0;
 		int fds[2] = {-1, -1};
-		if (piped && pipe(fds)) { dprintf(2, "pipe failed\n"); continue; }
+		if (piped && pipe(fds)) {
+#ifdef TINYBOX_MINIBASE
+			write_text(2, "pipe failed\n");
+#else
+			dprintf(2, "pipe failed\n");
+#endif
+			continue;
+		}
 		pid_t a = run_stage(av[0], out[0], -1, piped ? fds[1] : -1,
 				    piped ? fds[0] : -1);
 		pid_t b = 0;
@@ -123,7 +174,16 @@ static int shell(void)
 
 int main(int argc, char **argv)
 {
+#ifdef TINYBOX_MINIBASE
+	envp = argv + argc + 1;
+#endif
 	const char *name = base(argv[0]);
+#ifdef TINYBOX_NOLIBC
+	if (!strcmp(name, "init")) {
+		shell();
+		halt_guest();
+	}
+#endif
 	if (!strcmp(name, "sh")) return shell();
 	int r = applet(name, argc, argv);
 	return r < 0 ? 127 : r;

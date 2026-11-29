@@ -1,0 +1,6 @@
+# ioperm: grant PID 1 access to the COM1 UART registers.
+101
+# reboot: restart the guest after the task.
+88
+# uname: report the actual running kernel identity.
+122

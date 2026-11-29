@@ -6,8 +6,10 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 cache=${TINY_CACHE:-"$HOME/.cache/tiny-serial"}
 usb_apps=${TINY_UEFI_USB_APPS:-0}
 cache_lab=${TINY_UEFI_CACHE_LAB:-0}
+pareto=${TINY_PARETO:-0}
 case $usb_apps in 0|1) ;; *) echo 'TINY_UEFI_USB_APPS must be 0 or 1.' >&2; exit 2 ;; esac
 case $cache_lab in 0|1) ;; *) echo 'TINY_UEFI_CACHE_LAB must be 0 or 1.' >&2; exit 2 ;; esac
+case $pareto in 0|1) ;; *) echo 'TINY_PARETO must be 0 or 1.' >&2; exit 2 ;; esac
 if ((usb_apps && cache_lab)); then
     echo 'Choose either the USB app profile or the cache lab.' >&2
     exit 2
@@ -15,8 +17,14 @@ fi
 profile=uefi-desktop
 if ((usb_apps)); then profile=uefi-desktop-usb-apps; fi
 if ((cache_lab)); then profile=uefi-cache-lab; fi
-work=${TINY_UEFI_WORK:-"$cache/$profile"}
-out=$(realpath -m "${1:-"$repo/dist/$profile"}")
+default_work="$cache/$profile"
+default_out="$repo/dist/$profile"
+if ((pareto)); then
+    default_work+=-pareto
+    default_out="$repo/dist/pareto/$profile"
+fi
+work=${TINY_UEFI_WORK:-"$default_work"}
+out=$(realpath -m "${1:-"$default_out"}")
 jobs=${JOBS:-$(nproc)}
 [[ $cache == /* && $work == /* && $cache != *" "* && $work != *" "* ]] || {
     echo 'Use absolute Linux build and cache paths without spaces.' >&2
@@ -54,7 +62,18 @@ fetch "https://busybox.net/downloads/$busybox.tar.bz2" 34f9ea6ff8636f2c9241153b9
 fetch "https://toolchains.bootlin.com/downloads/releases/toolchains/x86-64/tarballs/$sdk.tar.xz" 09fca3aa89540f1b01b5f4210d488cbeb00f522044c53e9989b1dd8a38076912
 ks="$cache/src/$linux"
 bs="$cache/src/$busybox"
+if ((pareto)); then
+    ks+=-pareto
+fi
 unpack "$ks" "$linux.tar.xz"
+if ((pareto)); then
+    # Preserve PE section alignment and change only the decompressor compiler flags.
+    compressed_makefile="$ks/arch/x86/boot/compressed/Makefile"
+    if grep -Fq 'KBUILD_CFLAGS := -m$(BITS) -O2 ' "$compressed_makefile"; then
+        sed -i '/^KBUILD_CFLAGS := -m/s/ -O2 / -Oz /' "$compressed_makefile"
+    fi
+    grep -Fq 'KBUILD_CFLAGS := -m$(BITS) -Oz ' "$compressed_makefile"
+fi
 unpack "$bs" "$busybox.tar.bz2"
 unpack "$cache/tool-x86-64" "$sdk.tar.xz"
 cross="$cache/tool-x86-64/bin/x86_64-linux-"
@@ -103,6 +122,13 @@ fi
         printf 'file /bin/cachelab cachelab.elf 0755 0 0\n'
     fi
 } > "$work/rootfs.list"
+if ((pareto)); then
+    # gen_init_cpio takes file timestamps from the staged inputs.
+    while read -r kind destination input attributes; do
+        [[ $kind == file ]] || continue
+        touch -d "@$SOURCE_DATE_EPOCH" -- "$work/$input"
+    done < "$work/rootfs.list"
+fi
 cc -O2 "$ks/usr/gen_init_cpio.c" -o "$work/gen_init_cpio"
 (cd "$work" && ./gen_init_cpio -t "$SOURCE_DATE_EPOCH" rootfs.list > kernel/rootfs.cpio)
 
